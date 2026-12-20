@@ -10,7 +10,7 @@ import pe.tikitiki.app.data.StopMode
 
 /** El servicio y los controles se ejecutan en Main. Solo hay un gesto pendiente. */
 object ClickEngine {
-    enum class Phase { IDLE, COUNTDOWN, RUNNING }
+    enum class Phase { IDLE, COUNTDOWN, RUNNING, PAUSED }
 
     data class State(
         val phase: Phase = Phase.IDLE,
@@ -24,7 +24,7 @@ object ClickEngine {
         val rejected: Long = 0,
         val taps: Long = 0,
     ) {
-        val isActive get() = phase != Phase.IDLE
+        val isActive get() = phase == Phase.RUNNING || phase == Phase.COUNTDOWN
         val unresolved get() = sent - completed - cancelled
         val failed get() = cancelled + rejected
         fun report() = """
@@ -40,6 +40,26 @@ object ClickEngine {
         fun tap(points: List<Point>, durationMs: Long, onResult: (Boolean) -> Unit): Boolean
     }
 
+    private var wakePause = CompletableDeferred<Unit>()
+    private var resumeGate: CompletableDeferred<List<Point>>? = null
+    private var count = 0
+    var onFinished: ((State) -> Unit)? = null
+
+    fun pause() {
+        if (current.value.phase == Phase.RUNNING) wakePause.complete(Unit)
+    }
+
+    fun resume(points: List<Point>): Boolean =
+        points.size == count && resumeGate?.complete(points.toList()) == true
+
+    private fun finish() {
+        resumeGate = null
+        val last = current.value
+        if (last.phase == Phase.IDLE) return
+        current.value = last.copy(phase = Phase.IDLE, countdown = 0)
+        if (last.attempts > 0) onFinished?.invoke(current.value)
+    }
+
     private var job: Job? = null
     private val current = MutableStateFlow(State())
     val state = current.asStateFlow()
@@ -50,7 +70,12 @@ object ClickEngine {
     ) {
         stop()
         if (positions.isEmpty()) return
+        var activePoints = positions.toList()
         val n = positions.size
+        count = n
+        wakePause = CompletableDeferred()
+        val interval = profile.pauseEvery.takeIf { it > 0 }?.toLong() ?: Long.MAX_VALUE
+        var checkpoint = interval
         val intervals = LongArray(n) { profile.intervalFor(it) }
         val duration = profile.tapDurationMs.coerceIn(1, intervals.min() / 2)
         var stats = State(Phase.COUNTDOWN, profile.startDelaySec, profile.id, profile.sequential)
@@ -67,7 +92,7 @@ object ClickEngine {
                 val start = clock()
                 val next = LongArray(n) { start }
                 val limit = profile.stopValue.coerceAtLeast(1).toLong()
-                val deadline = if (profile.stopMode == StopMode.AFTER_MINUTES)
+                var deadline = if (profile.stopMode == StopMode.AFTER_MINUTES)
                     start + limit * 60_000 else Long.MAX_VALUE
                 val max = if (profile.stopMode == StopMode.AFTER_TAPS) limit else Long.MAX_VALUE
                 var ready = start
@@ -75,22 +100,35 @@ object ClickEngine {
                 while (isActive && stats.attempts < max) {
                     val now = clock()
                     if (now >= deadline) break
+                    if (stats.attempts >= checkpoint || wakePause.isCompleted) {
+                        if (stats.attempts >= checkpoint) checkpoint += interval
+                        val gate = CompletableDeferred<List<Point>>()
+                        resumeGate = gate
+                        current.value = stats.copy(phase = Phase.PAUSED)
+                        activePoints = gate.await()
+                        resumeGate = null
+                        wakePause = CompletableDeferred()
+                        if (deadline != Long.MAX_VALUE) deadline += clock() - now
+                        current.value = stats
+                        delay(50)
+                        continue
+                    }
                     val wake = maxOf(ready, next.min()).coerceAtMost(deadline)
                     if (wake > now) {
-                        delay(wake - now)
+                        withTimeoutOrNull(wake - now) { wakePause.await() }
                         continue
                     }
                     val batch = ArrayList<Point>(n)
                     for (offset in 0 until n) {
                         val i = (cursor + offset) % n
                         if (next[i] > now) continue
-                        batch.add(positions[i])
+                        batch.add(activePoints[i])
                         next[i] = now + intervals[i]
                         if (profile.sequential) {
                             cursor = (i + 1) % n
                             break
                         }
-                        if (stats.attempts + batch.size >= max) break
+                        if (stats.attempts + batch.size >= minOf(max, checkpoint)) break
                     }
                     ready = now + if (profile.sequential && profile.sameInterval)
                         intervals[0] else Profile.MIN_INTERVAL_MS
@@ -122,7 +160,7 @@ object ClickEngine {
                     if (!ok) break
                 }
             } finally {
-                if (isActive) current.value = stats.copy(phase = Phase.IDLE, countdown = 0)
+                if (isActive) finish()
             }
         }
     }
@@ -130,6 +168,6 @@ object ClickEngine {
     fun stop() {
         job?.cancel()
         job = null
-        current.value = current.value.copy(phase = Phase.IDLE, countdown = 0)
+        finish()
     }
 }

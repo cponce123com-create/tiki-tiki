@@ -87,6 +87,7 @@ fun EditorScreen(
     }
     var duration by rememberSaveable { mutableStateOf(base.tapDurationMs) }
     var stopMode by rememberSaveable { mutableStateOf(base.stopMode) }
+    var pauseText by rememberSaveable { mutableStateOf(base.pauseEvery.toString()) }
     var stopText by rememberSaveable { mutableStateOf(base.stopValue.toString()) }
     var delaySec by rememberSaveable { mutableIntStateOf(base.startDelaySec) }
 
@@ -105,6 +106,7 @@ fun EditorScreen(
             sameInterval = sameInterval,
             intervalMs = intervalMs,
             tapDurationMs = duration,
+            pauseEvery = pauseText.toIntOrNull() ?: 0,
             stopMode = stopMode,
             stopValue = stopText.toIntOrNull()?.coerceIn(1, 1_000_000) ?: 100,
             startDelaySec = delaySec,
@@ -245,6 +247,15 @@ fun EditorScreen(
             }
 
             // ── Parada ──
+            Section("Pausa para mover puntos", "0 desactiva la pausa. Reanuda con ▶ o finaliza con ■. Usa Zona en el panel para dibujar.") {
+                OutlinedTextField(
+                    value = pauseText,
+                    onValueChange = { if (it.isEmpty() || it.toIntOrNull() in 0..1000000) pauseText = it },
+                    label = { Text("Cada N contactos (ej. 1000)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true
+                )
+            }
             Section("¿Cuándo detener?", "Siempre puedes parar con ■ o con Bajar volumen.") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(stopMode == StopMode.NEVER, { stopMode = StopMode.NEVER }, { Text("Yo lo detengo") })

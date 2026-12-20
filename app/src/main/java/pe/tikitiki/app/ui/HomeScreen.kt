@@ -76,6 +76,24 @@ fun HomeScreen(
     onStart: (Profile) -> Unit,
     onTest: () -> Unit,
 ) {
+    var history by remember { mutableStateOf<List<String>?>(null) }
+    history?.let { entries ->
+        AlertDialog(
+            onDismissRequest = { history = null },
+            title = { Text("Últimas 30 sesiones") },
+            text = {
+                androidx.compose.foundation.lazy.LazyColumn {
+                    if (entries.isEmpty()) item { Text("Aún no hay sesiones") }
+                    items(entries.size) { i -> Text(entries[i], Modifier.padding(vertical = 8.dp)) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { history = null }) { Text("Cerrar") } },
+            dismissButton = { TextButton(onClick = {
+                pe.tikitiki.app.data.ProfileStore.clearHistory()
+                history = null
+            }) { Text("Borrar historial") } }
+        )
+    }
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var toDelete by remember { mutableStateOf<Profile?>(null) }
 
@@ -130,6 +148,9 @@ fun HomeScreen(
                     )
                 }
                 item { TestCard(onTest) }
+                item { TextButton(onClick = { history = pe.tikitiki.app.data.ProfileStore.history() }) {
+                    Text("Historial de sesiones")
+                } }
                 item { TipCard() }
             }
         }

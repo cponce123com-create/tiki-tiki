@@ -46,12 +46,29 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
     override fun onServiceConnected() {
         super.onServiceConnected()
         ProfileStore.init(this)
+        ClickEngine.onFinished = ProfileStore::record
         instance = this
         overlay = OverlayController(this, this)
         _connected.value = true
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    private var foreground: String? = null
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val next = event.packageName?.toString() ?: return
+        if (next == packageName && event.className?.toString() != "$packageName.MainActivity") return
+        if (foreground != next && ClickEngine.state.value.phase != ClickEngine.Phase.IDLE) {
+            ClickEngine.stop()
+        }
+        foreground = next
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        ClickEngine.stop()
+        overlay?.hide()
+    }
 
     override fun onInterrupt() {
         ClickEngine.stop()
@@ -59,7 +76,7 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
 
     /** Botón de pánico: Bajar volumen detiene los toques. */
     override fun onKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && ClickEngine.state.value.isActive) {
+        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && ClickEngine.state.value.phase != ClickEngine.Phase.IDLE) {
             if (event.action == KeyEvent.ACTION_DOWN) {
                 ClickEngine.stop()
                 Toast.makeText(this, "Toques detenidos", Toast.LENGTH_SHORT).show()

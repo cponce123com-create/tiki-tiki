@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -25,12 +25,12 @@ jobs:
       - name: Compilar
         run: |
           chmod +x gradlew
-          ./gradlew test assembleDebug --stacktrace
+          ./gradlew test assembleDebug assembleRelease --stacktrace
           python3 - <<'PY'
           import glob, xml.etree.ElementTree as ET
           suites = [ET.parse(f).getroot() for f in glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")]
           total = sum(int(s.attrib["tests"]) for s in suites)
-          assert total >= 38 and all(int(s.attrib[k]) == 0 for s in suites for k in ("errors", "failures", "skipped"))
+          assert total >= 46 and all(int(s.attrib[k]) == 0 for s in suites for k in ("errors", "failures", "skipped"))
           print(f"Pruebas debug aprobadas: {total}")
           PY
           mkdir -p dist
@@ -45,14 +45,57 @@ jobs:
           name: tiki-tiki-apk
           path: dist/tiki-tiki.apk
 
-      - name: Publicar en "Última versión" (para descargar desde el celular)
-        if: github.event_name != 'pull_request'
+  release:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Comprobar configuración de firma
+        id: config
+        env:
+          KEY: ${{ secrets.TIKI_KEYSTORE_B64 }}
+        run: |
+          if [[ -n "$KEY" ]]; then
+            echo "ready=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Firma sin configurar. Se conserva la versión publicada."
+          fi
+      - uses: actions/checkout@v5
+        if: steps.config.outputs.ready == 'yes'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        if: steps.config.outputs.ready == 'yes'
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Compilar sin clave
+        if: steps.config.outputs.ready == 'yes'
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+      - name: Firmar y verificar certificado
+        if: steps.config.outputs.ready == 'yes'
+        env:
+          KEY: ${{ secrets.TIKI_KEYSTORE_B64 }}
+          PASS: ${{ secrets.TIKI_STORE_PASSWORD }}
+          ALIAS: ${{ secrets.TIKI_KEY_ALIAS }}
+          CERT: ${{ vars.TIKI_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ks=$(mktemp)
+          trap 'rm -f "$ks"' EXIT
+          printf %s "$KEY" | base64 -d > "$ks"
+          unset KEY
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" sign --ks "$ks" --ks-key-alias "$ALIAS" --ks-pass env:PASS --key-pass env:PASS --out tiki-tiki.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          digest=$("$signer" verify --print-certs tiki-tiki.apk | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}')
+          test -n "$digest" && test "$digest" = "$CERT" || exit 1
+      - name: Publicar una versión identificada por commit
+        if: steps.config.outputs.ready == 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release delete ultima --yes --cleanup-tag || true
-          gh release create ultima dist/tiki-tiki.apk \
-            --title "Tiki-Tiki · última versión" \
-            --notes "APK compilado automáticamente desde el commit ${GITHUB_SHA::7}. Descárgalo en tu Android e instálalo (permite 'instalar apps desconocidas')." \
-            --prerelease \
-            --target "$GITHUB_SHA"
+        run: gh release create "build-${GITHUB_SHA::12}" tiki-tiki.apk --target "$GITHUB_SHA" --title "Tiki-Tiki · ${GITHUB_SHA::7}" --notes "Código fuente y licencia GPL-3.0-only en el commit $GITHUB_SHA."

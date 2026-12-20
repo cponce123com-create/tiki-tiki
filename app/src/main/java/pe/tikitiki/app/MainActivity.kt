@@ -49,7 +49,10 @@ class MainActivity : ComponentActivity() {
                 } else if (editing != null) {
                     BackHandler { editing = null }
                     EditorScreen(
-                        initial = editing?.takeIf { it.isNotEmpty() }?.let { ProfileStore.get(it) },
+                        initial = editing?.takeIf { it.isNotEmpty() }?.let {
+                            if (it.startsWith("{")) pe.tikitiki.app.data.Profile.fromJson(org.json.JSONObject(it))
+                            else ProfileStore.get(it)
+                        },
                         onSave = { profile ->
                             ProfileStore.save(profile)
                             editing = null
@@ -61,6 +64,7 @@ class MainActivity : ComponentActivity() {
                         profiles = profiles,
                         permissionOk = permissionOk,
                         onOpenPermission = { ClickAccessibilityService.openAccessibilitySettings(this) },
+                        onTemplate = { editing = it.toJson().toString() },
                         onNew = { editing = "" },
                         onEdit = { editing = it.id },
                         onDuplicate = { ProfileStore.duplicate(it.id) },

@@ -2,11 +2,19 @@
 
 Autoclicker para Android hecho con Kotlin y Jetpack Compose. Coloca hasta 10 puntos en la pantalla y cada uno toca solo a la velocidad que elijas.
 
-## Descargar el APK
+## Tiki-Tiki 2.0
 
-Cada cambio en `main` se compila solo con GitHub Actions. El APK queda en
-**Releases → "Tiki-Tiki · última versión"** → `tiki-tiki.apk`.
-Ábrelo desde el celular e instálalo (Android te pedirá permitir "instalar apps desconocidas").
+Licencia GPL-3.0-only. Consulta LICENSE. El APK de prueba se instala como pe.tikitiki.app.preview para no borrar los perfiles de 1.x. Android aísla ambas instalaciones. Desactiva el servicio anterior antes de activar el nuevo. Las versiones 1.x no exportan perfiles. Conserva la aplicación anterior mientras recreas tus perfiles en 2.0.
+
+En Inicio puedes elegir una plantilla, editarla y guardarla. Copias exporta los perfiles en JSON sin cifrar a un destino elegido por el usuario. El historial no se exporta. Importar añade copias con nuevos identificadores tras confirmar (máximo 200 perfiles y 2 MiB). Revisa las coordenadas en cada pantalla. Recuperar devuelve la lista anterior al último cambio local y no sobrevive a la desinstalación. Actividad suma sesiones de perfiles desde 2.0 hasta borrar el historial.
+
+## Compilación y actualizaciones
+
+Ejecuta `./gradlew test assembleDebug assembleRelease`. Las pruebas de interfaz usan Robolectric. El APK debug de Actions es temporal y puede cambiar de firma. La compilación release queda sin firmar hasta el paso protegido de firma. No publiques claves en Git ni las envíes por chat.
+
+Para activar la firma permanente en main, usa una clave privada de publicación propia con contraseña común de almacén y clave. Si ya publicaste una versión estable, conserva su clave. Para una primera publicación puedes crear un PKCS12 fuera del repositorio con `keytool -genkeypair -keystore tiki.p12 -storetype PKCS12 -alias tiki -keyalg RSA -keysize 3072 -validity 10000`. Guarda una copia privada de recuperación. Configura en GitHub Actions los secretos TIKI_KEYSTORE_B64 (archivo en base64), TIKI_STORE_PASSWORD y TIKI_KEY_ALIAS. Define la variable TIKI_CERT_SHA256 con la huella SHA-256 del certificado en minúsculas sin separadores. Se obtiene con `keytool -exportcert -alias tiki -keystore tiki.p12 | sha256sum`.
+
+Tras configurar, ejecuta Compilar APK en main. Solo se publica si pasan las pruebas y el certificado coincide. Sin clave se conserva el release anterior. Actualiza desde Releases y comprueba la versión antes de instalar. Las compilaciones estables usan el identificador original y no pueden sustituir un APK 1.x con otra firma sin desinstalarlo. La versión de prueba permanece separada.
 
 ## Cómo se usa
 

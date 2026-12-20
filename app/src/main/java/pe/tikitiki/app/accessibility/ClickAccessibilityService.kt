@@ -120,7 +120,7 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val next = event.packageName?.toString() ?: return
-        if (next == packageName && event.className?.toString() != "$packageName.MainActivity") return
+        if (next == packageName && event.className?.toString() != pe.tikitiki.app.MainActivity::class.java.name) return
         if (foreground != next) dismissGesture()
         if (foreground != next && ClickEngine.state.value.phase != ClickEngine.Phase.IDLE) {
             ClickEngine.stop()

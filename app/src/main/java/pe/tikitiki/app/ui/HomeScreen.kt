@@ -75,6 +75,7 @@ fun HomeScreen(
     onDelete: (Profile) -> Unit,
     onStart: (Profile) -> Unit,
     onTest: () -> Unit,
+    onTemplate: (Profile) -> Unit,
 ) {
     var history by remember { mutableStateOf<List<String>?>(null) }
     history?.let { entries ->
@@ -124,6 +125,7 @@ fun HomeScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            item { LibraryCard(profiles,onTemplate,onTest) }
             item { PermissionCard(permissionOk, onOpenPermission) }
 
             if (profiles.isEmpty()) {
@@ -147,7 +149,7 @@ fun HomeScreen(
                         onDelete = { toDelete = p },
                     )
                 }
-                item { TestCard(onTest) }
+
                 item { TextButton(onClick = { history = pe.tikitiki.app.data.ProfileStore.history() }) {
                     Text("Historial de sesiones")
                 } }

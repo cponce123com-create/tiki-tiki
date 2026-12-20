@@ -30,12 +30,13 @@ app/src/main/java/pe/tikitiki/app/
 └── ui/HomeScreen.kt, EditorScreen.kt, theme/   Interfaz en Compose
 ```
 
-### Decisiones técnicas
+### Motor 1.1
 
-- **Un solo bucle para todos los puntos.** Android cancela un gesto en curso si llega otro, así que los puntos que coinciden se envían juntos en un mismo gesto (un trazo por punto).
-- **El panel usa `TYPE_ACCESSIBILITY_OVERLAY`**, así no hace falta el permiso extra de "mostrar sobre otras apps".
-- **Intervalo mínimo de 40 ms.** Por debajo de eso los gestos se encolan y el sistema pierde precisión.
-- **Mientras corre, los puntos se vuelven "atravesables"** (`FLAG_NOT_TOUCHABLE`) para que el toque llegue a la app de abajo.
+Los perfiles nuevos alternan los puntos por defecto. Para actualizar un perfil existente activa **Secuencial** en su editor. Con intervalo común, la velocidad se reparte entre los puntos. En simultáneo un solo gesto puede contener varios contactos.
+
+El límite cuenta contactos intentados para evitar reintentos indefinidos. Un rechazo, una cancelación o una respuesta ausente detienen la sesión. Bajar volumen impide nuevos envíos. El gesto en curso puede finalizar sin confirmación en el resumen.
+
+En **Zona de prueba** se distinguen contactos de clics breves individuales sin arrastre. Entra en **Diagnóstico y prueba externa** para comparar manualmente con la calculadora o compartir el resumen de la última sesión en memoria. La aplicación no lee el contenido de otras ventanas. Un gesto completado no certifica la acción de otra app.
 
 ## Compilar en tu PC
 

@@ -50,7 +50,6 @@ class OverlayController(
     private var removeBtn: TextView? = null
     private val targets = mutableListOf<Pair<TextView, WindowManager.LayoutParams>>()
     private var scope: CoroutineScope? = null
-    private var lastTaps = 0L
 
     private val targetSize get() = dp(52)
     private val maxPoints get() = min(Profile.MAX_POINTS, GestureDescription.getMaxStrokeCount())
@@ -62,7 +61,6 @@ class OverlayController(
     fun show(profile: Profile) {
         hide()
         profileId = profile.id
-        lastTaps = 0
 
         val metrics = context.resources.displayMetrics
         val points = profile.points.ifEmpty {
@@ -155,9 +153,15 @@ class OverlayController(
         removeBtn = remove
     }
 
+    private var lastRender = 0L
+
     private fun render(state: ClickEngine.State) {
+        // Limitar los redibujados sin retrasar inicio, parada ni cuenta regresiva.
+        val now = android.os.SystemClock.uptimeMillis()
+        if (state.phase == ClickEngine.Phase.RUNNING && state.attempts > 0 &&
+            lastRender != 0L && now - lastRender < 200L) return
+        lastRender = if (state.phase == ClickEngine.Phase.RUNNING) now else 0L
         val running = state.isActive
-        if (state.taps > 0) lastTaps = state.taps
 
         playBtn?.text = if (running) "■" else "▶"
         (playBtn?.background as? GradientDrawable)?.setColor(if (running) STOP_RED else ACCENT)
@@ -165,10 +169,13 @@ class OverlayController(
         statusTxt?.text = when (state.phase) {
             ClickEngine.Phase.COUNTDOWN -> "Empieza en ${state.countdown}…"
             ClickEngine.Phase.RUNNING ->
-                if (state.failed > 0) "${state.taps} toques\n${state.failed} fallidos"
-                else "${state.taps} toques\nBaja volumen = parar"
-            ClickEngine.Phase.IDLE ->
-                if (lastTaps > 0) "Listo: $lastTaps toques" else "${targets.size} punto(s)\nArrástralos"
+                "${state.completed} gestos OK\nBaja volumen = parar"
+            ClickEngine.Phase.IDLE -> when {
+                state.profileId != profileId || state.attempts == 0L -> "${targets.size} punto(s)\nArrástralos"
+                state.unresolved > 0 -> "Sin confirmar\nVer diagnóstico"
+                state.failed > 0 -> "Interrumpido\nVer diagnóstico"
+                else -> "${state.completed} gestos OK\n${state.taps} contactos"
+            }
         }
 
         val editable = !running
@@ -198,7 +205,6 @@ class OverlayController(
         val id = profileId ?: return
         savePositions()
         val profile = ProfileStore.get(id) ?: return
-        lastTaps = 0
         ClickEngine.start(profile, currentCenters(), dispatcher)
     }
 

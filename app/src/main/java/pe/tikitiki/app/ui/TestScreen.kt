@@ -28,22 +28,46 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.changedToDown
-import androidx.compose.ui.input.pointer.pointerInput
+import android.view.MotionEvent
+import android.content.Intent
+import androidx.compose.ui.input.pointer.pointerInteropFilter
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.collectAsState
+import androidx.compose.material3.AlertDialog
+import pe.tikitiki.app.engine.ClickEngine
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
-/**
- * Zona de prueba: cuenta cada toque que llega a esta pantalla y dibuja dónde cayó.
- * Si aquí suben los toques pero en otra app no, el problema está en esa app, no en Tiki-Tiki.
- */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun TestScreen(onBack: () -> Unit) {
     var count by remember { mutableLongStateOf(0L) }
     val marks = remember { mutableStateListOf<Offset>() }
     val markColor = MaterialTheme.colorScheme.primary
+
+    var contacts by remember { mutableLongStateOf(0L) }
+    var dialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val detector = remember { TapDetector(android.view.ViewConfiguration.get(context).scaledTouchSlop) }
+    if (dialog) {
+        val state by ClickEngine.state.collectAsState()
+        val report = state.report() + "\nZona local desde reinicio: $contacts contactos, $count clics"
+        AlertDialog(
+            onDismissRequest = { dialog = false },
+            title = { Text("Diagnóstico") },
+            text = { Text(report + "\n\nPrueba externa manual: crea un perfil de un punto, 500 ms, 10 intentos. En la calculadora vacía coloca el punto sobre el 1 y pulsa ▶. Comprueba si aparecen diez unos. Vuelve aquí y compara con los gestos completados. No se lee la otra pantalla.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, report)
+                    context.startActivity(Intent.createChooser(send, "Exportar diagnóstico"))
+                }) { Text("Compartir") }
+            },
+            dismissButton = { TextButton(onClick = { dialog = false }) { Text("Cerrar") } },
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -53,7 +77,7 @@ fun TestScreen(onBack: () -> Unit) {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver") }
                 },
                 actions = {
-                    TextButton(onClick = { count = 0; marks.clear() }) { Text("Reiniciar") }
+                    TextButton(onClick = { count = 0; contacts = 0; detector.reset(); marks.clear() }) { Text("Reiniciar") }
                 },
             )
         },
@@ -74,37 +98,34 @@ fun TestScreen(onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
                 Text(
-                    "toques recibidos",
+                    "clics completos · $contacts contactos",
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
             }
-            Text(
-                "Abre un perfil con Iniciar, vuelve a Tiki-Tiki, entra aquí, coloca los puntos " +
-                    "sobre el área gris y presiona ▶. Si el número sube, los toques funcionan.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-            )
+            TextButton(onClick = { dialog = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("Diagnóstico y prueba externa")
+            }
             Box(
                 Modifier
                     .fillMaxWidth()
                     .weight(1f)
                     .padding(16.dp)
                     .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(24.dp))
-                    .pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                event.changes.forEach { change ->
-                                    if (change.changedToDown()) {
-                                        count++
-                                        marks.add(change.position)
-                                        if (marks.size > 60) marks.removeAt(0)
-                                    }
-                                }
+                    .pointerInteropFilter { e ->
+                        val pos = Offset(e.x, e.y)
+                        when (e.actionMasked) {
+                            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                                contacts++
+                                marks.add(Offset(e.getX(e.actionIndex), e.getY(e.actionIndex)))
+                                if (marks.size > 60) marks.removeAt(0)
+                                if (e.actionMasked == MotionEvent.ACTION_DOWN) detector.down(pos)
+                                else detector.reset()
                             }
+                            MotionEvent.ACTION_MOVE -> detector.move(pos)
+                            MotionEvent.ACTION_CANCEL -> detector.reset()
+                            MotionEvent.ACTION_UP -> if (detector.up(pos, e.eventTime - e.downTime)) count++
                         }
+                        true
                     },
             ) {
                 Canvas(Modifier.fillMaxSize()) {
@@ -123,5 +144,21 @@ fun TestScreen(onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+internal class TapDetector(private val slop: Int) {
+    private var start: Offset? = null
+    fun reset() { start = null }
+    fun down(position: Offset) { start = position }
+    fun move(position: Offset) {
+        val origin = start ?: return
+        if ((position - origin).getDistance() > slop) reset()
+    }
+    fun up(position: Offset, elapsedMs: Long): Boolean {
+        move(position)
+        val valid = start != null && elapsedMs in 0L..499L
+        reset()
+        return valid
     }
 }

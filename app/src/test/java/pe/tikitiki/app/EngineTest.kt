@@ -1,0 +1,130 @@
+package pe.tikitiki.app
+
+import android.graphics.Point
+import androidx.compose.ui.geometry.Offset
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.*
+import org.junit.*
+import org.junit.Assert.*
+import pe.tikitiki.app.data.Profile
+import pe.tikitiki.app.data.StopMode
+import pe.tikitiki.app.engine.ClickEngine
+import pe.tikitiki.app.ui.TapDetector
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class EngineTest {
+    private val main = StandardTestDispatcher()
+    private val scheduler = main.scheduler
+    private val points = List(5) { Point() }
+    private val profile = Profile(startDelaySec = 0, stopMode = StopMode.AFTER_TAPS, stopValue = 7)
+    private val state get() = ClickEngine.state.value
+    private fun start(p: Profile = profile, d: ClickEngine.TapDispatcher) {
+        ClickEngine.start(p, points, d) { scheduler.currentTime }
+    }
+
+    @Before fun setup() { Dispatchers.setMain(main) }
+    @After fun cleanup() {
+        ClickEngine.stop()
+        scheduler.advanceUntilIdle()
+        Dispatchers.resetMain()
+    }
+
+    @Test fun alternaCincoPuntos() {
+        val order = mutableListOf<Int>()
+        start { batch, _, done ->
+            order.add(points.indexOfFirst { it === batch.single() })
+            done(true)
+            true
+        }
+        scheduler.advanceUntilIdle()
+        assertEquals(listOf(0,1,2,3,4,0,1), order)
+        assertEquals(7L, state.completed)
+        assertFalse(state.isActive)
+    }
+
+    @Test fun simultaneoRespetaLimiteParcial() {
+        start(profile.copy(sequential = false)) { _, _, done -> done(true); true }
+        scheduler.advanceUntilIdle()
+        assertEquals(2L, state.sent)
+        assertEquals(7L, state.taps)
+    }
+
+    @Test fun esperaUltimaConfirmacion() {
+        lateinit var finish: (Boolean) -> Unit
+        start(profile.copy(stopValue = 1)) { _, _, done -> finish = done; true }
+        scheduler.advanceTimeBy(500)
+        assertTrue(state.isActive)
+        assertEquals(0L, state.taps)
+        finish(true)
+        scheduler.advanceUntilIdle()
+        assertEquals(1L, state.taps)
+    }
+
+    @Test fun timeoutNoSolapaGestos() {
+        start { _, _, _ -> true }
+        scheduler.advanceUntilIdle()
+        assertEquals(1L, state.sent)
+        assertEquals(1L, state.unresolved)
+        assertFalse(state.isActive)
+    }
+
+    @Test fun detieneDuranteCuentaRegresiva() {
+        start(profile.copy(startDelaySec = 3)) { _, _, _ -> error("Envío prematuro") }
+        scheduler.advanceTimeBy(1000)
+        ClickEngine.stop()
+        scheduler.advanceUntilIdle()
+        assertEquals(0L, state.sent)
+        assertFalse(state.isActive)
+    }
+
+    @Test fun respetaIntervaloComun() {
+        val times = mutableListOf<Long>()
+        start(profile.copy(intervalMs = 500, stopValue = 3)) { _, _, done ->
+            times.add(scheduler.currentTime)
+            done(true)
+            true
+        }
+        scheduler.advanceUntilIdle()
+        assertEquals(listOf(500L, 500L), times.zipWithNext { a, b -> b - a })
+    }
+
+    @Test fun rechazo() {
+        start { _, _, _ -> false }
+        scheduler.advanceUntilIdle()
+        assertEquals(0L, state.sent)
+        assertEquals(1L, state.rejected)
+    }
+
+    @Test fun cancelacion() {
+        start { _, _, done -> done(false); true }
+        scheduler.advanceUntilIdle()
+        assertEquals(1L, state.cancelled)
+        assertEquals(0L, state.taps)
+    }
+
+    @Test fun ignoraRespuestaTrasParar() {
+        lateinit var finish: (Boolean) -> Unit
+        start { _, _, done -> finish = done; true }
+        scheduler.advanceTimeBy(500)
+        ClickEngine.stop()
+        finish(true)
+        scheduler.advanceUntilIdle()
+        assertEquals(0L, state.completed)
+        assertFalse(state.isActive)
+    }
+
+    @Test fun soloClicBreveSinArrastreNiSegundoDedo() {
+        val detector = TapDetector(8)
+        detector.down(Offset.Zero)
+        assertTrue(detector.up(Offset.Zero, 50))
+        detector.down(Offset.Zero)
+        detector.move(Offset(20f, 0f))
+        assertFalse(detector.up(Offset.Zero, 50))
+        detector.down(Offset.Zero)
+        detector.reset()
+        assertFalse(detector.up(Offset.Zero, 50))
+        detector.down(Offset.Zero)
+        assertFalse(detector.up(Offset.Zero, 600))
+    }
+}

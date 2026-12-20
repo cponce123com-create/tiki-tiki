@@ -29,6 +29,20 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
     private val main = Handler(Looper.getMainLooper())
     private var overlay: OverlayController? = null
 
+    private val screenOff = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_OFF) ClickEngine.stop()
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        androidx.core.content.ContextCompat.registerReceiver(
+            this, screenOff, android.content.IntentFilter(Intent.ACTION_SCREEN_OFF),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         ProfileStore.init(this)
@@ -61,6 +75,7 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
     }
 
     override fun onDestroy() {
+        unregisterReceiver(screenOff)
         shutdown()
         super.onDestroy()
     }
@@ -80,21 +95,19 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
         return true
     }
 
-    override fun tap(points: List<Point>, durationMs: Long, onResult: (Int, Boolean) -> Unit) {
-        main.post {
-            val use = points.take(GestureDescription.getMaxStrokeCount())
-            val builder = GestureDescription.Builder()
-            use.forEach { p ->
-                val path = Path().apply { moveTo(p.x.toFloat(), p.y.toFloat()) }
-                builder.addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
-            }
-            val callback = object : GestureResultCallback() {
-                override fun onCompleted(gestureDescription: GestureDescription?) = onResult(use.size, true)
-                override fun onCancelled(gestureDescription: GestureDescription?) = onResult(use.size, false)
-            }
-            val accepted = runCatching { dispatchGesture(builder.build(), callback, null) }.getOrDefault(false)
-            if (!accepted) onResult(use.size, false)
+    // El motor llama desde el hilo principal. No dejar gestos en cola al parar.
+    override fun tap(points: List<Point>, durationMs: Long, onResult: (Boolean) -> Unit): Boolean {
+        if (points.size > GestureDescription.getMaxStrokeCount()) return false
+        val builder = GestureDescription.Builder()
+        points.forEach { p ->
+            val path = Path().apply { moveTo(p.x.toFloat(), p.y.toFloat()) }
+            builder.addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
         }
+        val callback = object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) = onResult(true)
+            override fun onCancelled(gestureDescription: GestureDescription?) = onResult(false)
+        }
+        return dispatchGesture(builder.build(), callback, main)
     }
 
     companion object {

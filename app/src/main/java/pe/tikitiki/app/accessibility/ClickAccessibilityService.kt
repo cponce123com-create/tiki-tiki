@@ -5,6 +5,12 @@ import android.accessibilityservice.GestureDescription
 import android.content.Context
 import android.content.Intent
 import android.graphics.Path
+import android.view.WindowManager
+import android.graphics.PixelFormat
+import pe.tikitiki.app.overlay.ManualGesture
+import pe.tikitiki.app.overlay.Route
+import pe.tikitiki.app.overlay.MotionKind
+import pe.tikitiki.app.overlay.Zone
 import android.graphics.Point
 import android.os.Handler
 import android.os.Looper
@@ -31,7 +37,7 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
 
     private val screenOff = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_SCREEN_OFF) ClickEngine.stop()
+            if (intent.action == Intent.ACTION_SCREEN_OFF) { dismissGesture(); ClickEngine.stop() }
         }
     }
 
@@ -48,8 +54,65 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
         ProfileStore.init(this)
         ClickEngine.onFinished = ProfileStore::record
         instance = this
-        overlay = OverlayController(this, this)
+        overlay = OverlayController(this, this, ::showGesture)
         _connected.value = true
+    }
+
+    private var manual: ManualGesture? = null
+    private var generation = 0
+    private var pending = false
+    private val gestureWindows get() = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+
+    private fun dismissGesture() {
+        generation++
+        pending = false
+        manual?.let { gestureWindows.removeViewImmediate(it) }
+        manual = null
+    }
+
+    private fun showGesture(zone: Zone) {
+        dismissGesture()
+        val view = ManualGesture(this, zone, ::confirmRoute, ::dismissGesture)
+        gestureWindows.addView(view, WindowManager.LayoutParams(-1,-1,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT))
+        manual = view
+    }
+
+    private fun confirmRoute(route: Route) {
+        dismissGesture()
+        val token = generation
+        pending = true
+        fun finish(message: String) {
+            if (token != generation) return
+            pending = false
+            generation++
+            Toast.makeText(this,message,Toast.LENGTH_SHORT).show()
+        }
+        fun send(previous: GestureDescription.StrokeDescription? = null) {
+            if (token != generation) return
+            val hold = route.kind == MotionKind.DRAG && previous == null
+            val path = Path().apply {
+                moveTo(route.a.x.toFloat(),route.a.y.toFloat())
+                if (!hold && route.kind != MotionKind.HOLD)
+                    lineTo(route.end.x.toFloat(),route.end.y.toFloat())
+            }
+            val accepted = runCatching {
+                val stroke = previous?.continueStroke(path,0,route.ms,false)
+                    ?: GestureDescription.StrokeDescription(path,0,if (hold) 600L else route.ms,hold)
+                val callback = object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        if (hold) send(stroke) else finish("Gesto completado por Android")
+                    }
+                    override fun onCancelled(gestureDescription: GestureDescription?) = finish("Gesto cancelado")
+                }
+                dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(),callback,main)
+            }.getOrDefault(false)
+            if (!accepted) finish("Android rechazó el gesto")
+        }
+        main.postDelayed({ send() }, 700L)
+        main.postDelayed({ finish("Sin confirmación del gesto") }, 6500L)
     }
 
     private var foreground: String? = null
@@ -58,6 +121,7 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val next = event.packageName?.toString() ?: return
         if (next == packageName && event.className?.toString() != "$packageName.MainActivity") return
+        if (foreground != next) dismissGesture()
         if (foreground != next && ClickEngine.state.value.phase != ClickEngine.Phase.IDLE) {
             ClickEngine.stop()
         }
@@ -66,18 +130,21 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        dismissGesture()
         ClickEngine.stop()
         overlay?.hide()
     }
 
     override fun onInterrupt() {
+        dismissGesture()
         ClickEngine.stop()
     }
 
     /** Botón de pánico: Bajar volumen detiene los toques. */
     override fun onKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && ClickEngine.state.value.phase != ClickEngine.Phase.IDLE) {
+        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && (manual != null || pending || ClickEngine.state.value.phase != ClickEngine.Phase.IDLE)) {
             if (event.action == KeyEvent.ACTION_DOWN) {
+                dismissGesture()
                 ClickEngine.stop()
                 Toast.makeText(this, "Toques detenidos", Toast.LENGTH_SHORT).show()
             }
@@ -98,6 +165,7 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
     }
 
     private fun shutdown() {
+        dismissGesture()
         ClickEngine.stop()
         overlay?.hide()
         overlay = null
@@ -108,6 +176,7 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
     /** Abre el panel flotante con el perfil indicado. */
     fun openPanel(profileId: String): Boolean {
         val profile = ProfileStore.get(profileId) ?: return false
+        dismissGesture()
         overlay?.show(profile) ?: return false
         return true
     }

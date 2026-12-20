@@ -186,6 +186,15 @@ fun EditorScreen(
             )
 
             // ── Puntos ──
+            Section("Parada y pausas", build().stopLabel() + " · " +
+                (pauseText.toIntOrNull()?.takeIf { it > 0 }?.let { "Pausa cada $it" } ?: "Sin pausa automática")) {
+                if (stopMode != StopMode.NEVER || (pauseText.toIntOrNull() ?: 0) > 0) {
+                    androidx.compose.material3.OutlinedButton(onClick = {
+                        stopMode = StopMode.NEVER
+                        pauseText = "0"
+                    }) { Text("Solo parada manual") }
+                }
+            }
             Section("Plantillas", "Elige una base y ajusta los valores antes de guardar.") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("Individual", "Multipunto", "Por zona", "Accesible", "Prueba").forEachIndexed { i, label ->
@@ -197,8 +206,8 @@ fun EditorScreen(
                             duration = 50L
                             delaySec = 3
                             intervalText = if (i == 3) "1000" else "500"
-                            stopMode = StopMode.AFTER_TAPS
-                            stopText = if (i == 4) "10" else "50"
+                            stopMode = Profile.templateStop(i == 4)
+                            stopText = if (i == 4) "10" else "100"
                             pauseText = "0"
                             markerSize = if (i == 3) 52 else 36
                             opacity = if (i == 3) 100 else 65

@@ -36,6 +36,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.material3.AlertDialog
 import pe.tikitiki.app.engine.ClickEngine
+import pe.tikitiki.app.accessibility.ClickAccessibilityService
+import pe.tikitiki.app.data.Profile
+import pe.tikitiki.app.data.StopMode
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -51,9 +57,25 @@ fun TestScreen(onBack: () -> Unit) {
     var dialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val detector = remember { TapDetector(android.view.ViewConfiguration.get(context).scaledTouchSlop) }
+    val state by ClickEngine.state.collectAsState()
+    val probe = remember { Profile(id="local-check",intervalMs=500L,tapDurationMs=50,
+        startDelaySec=1,stopMode=StopMode.AFTER_TAPS,stopValue=10) }
+    var received by remember { mutableLongStateOf(0L) }
+    var checking by remember { mutableStateOf(false) }
+    val target = remember { android.widget.Button(context).apply {
+        isAllCaps = false
+        setOnClickListener { if (checking) received++ }
+    } }
+    DisposableEffect(Unit) {
+        onDispose {
+            if (ClickEngine.state.value.profileId == probe.id) ClickEngine.stop()
+        }
+    }
+    val result = if (checking && state.profileId == probe.id)
+        "Android: ${state.completed} · Botón: $received/10 · ${if (state.isActive) "en curso" else state.reason.label}"
+        else "Prueba local · cierra el panel flotante"
     if (dialog) {
-        val state by ClickEngine.state.collectAsState()
-        val report = state.report() + "\nZona local desde reinicio: $contacts contactos, $count clics"
+        val report = state.report() + "\n" + result + "\nZona local desde reinicio: $contacts contactos, $count clics"
         AlertDialog(
             onDismissRequest = { dialog = false },
             title = { Text("Diagnóstico") },
@@ -77,7 +99,8 @@ fun TestScreen(onBack: () -> Unit) {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver") }
                 },
                 actions = {
-                    TextButton(onClick = { count = 0; contacts = 0; detector.reset(); marks.clear() }) { Text("Reiniciar") }
+                    TextButton(onClick = { if (state.profileId == probe.id) ClickEngine.stop()
+                        checking = false; received = 0; count = 0; contacts = 0; detector.reset(); marks.clear() }) { Text("Reiniciar") }
                 },
             )
         },
@@ -102,7 +125,29 @@ fun TestScreen(onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
             }
-            TextButton(onClick = { dialog = true }, modifier = Modifier.fillMaxWidth()) {
+            AndroidView(factory = { target }, modifier = Modifier.fillMaxWidth().height(56.dp),
+                update = { it.text = result })
+            TextButton(onClick = {
+                val service = ClickAccessibilityService.instance
+                if (service == null || !service.canRunLocalCheck() || !target.isShown) {
+                    android.widget.Toast.makeText(context,"Activa Accesibilidad y cierra el panel con ✕",android.widget.Toast.LENGTH_LONG).show()
+                } else {
+                    received = 0
+                    checking = true
+                    val loc = IntArray(2)
+                    target.getLocationOnScreen(loc)
+                    val point = android.graphics.Point(loc[0]+target.width/2,loc[1]+target.height/2)
+                    ClickEngine.start(probe,listOf(point),ClickEngine.TapDispatcher { pts,ms,done ->
+                        target.getLocationOnScreen(loc)
+                        if (!target.isShown || !target.hasWindowFocus() ||
+                            point.x != loc[0]+target.width/2 || point.y != loc[1]+target.height/2) false
+                        else service.tap(pts,ms,done)
+                    })
+                }
+            }, enabled = state.phase == ClickEngine.Phase.IDLE, modifier = Modifier.fillMaxWidth()) {
+                Text("Probar 10 clics · no toques la pantalla")
+            }
+            TextButton(enabled = !state.isActive, onClick = { dialog = true }, modifier = Modifier.fillMaxWidth()) {
                 Text("Diagnóstico y prueba externa")
             }
             Box(

@@ -326,7 +326,7 @@ private fun ProfileCard(
 
 private fun stopSummary(p: Profile) = when (p.stopMode) {
     StopMode.NEVER -> "sin límite"
-    StopMode.AFTER_TAPS -> "${p.stopValue} toques"
+    StopMode.AFTER_TAPS -> "Fin: ${p.stopValue} intentos"
     StopMode.AFTER_MINUTES -> "${p.stopValue} min"
 }
 

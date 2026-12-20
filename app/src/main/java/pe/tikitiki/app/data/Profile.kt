@@ -19,6 +19,8 @@ data class Profile(
     val name: String = "Mi perfil",
     val points: List<TapPoint> = emptyList(),
     /** true = todos los puntos usan [intervalMs]; false = cada punto usa su propio intervalo. */
+    val pauseEvery: Int = 0,
+    val zone: String = "",
     val sequential: Boolean = true,
     val sameInterval: Boolean = true,
     val intervalMs: Long = DEFAULT_INTERVAL_MS,
@@ -38,6 +40,8 @@ data class Profile(
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("name", name)
+        put("pauseEvery", pauseEvery)
+        put("zone", zone)
         put("sequential", sequential)
         put("sameInterval", sameInterval)
         put("intervalMs", intervalMs)
@@ -72,6 +76,8 @@ data class Profile(
                 id = o.getString("id"),
                 name = o.optString("name", "Mi perfil"),
                 points = pts,
+                pauseEvery = o.optInt("pauseEvery", 0).coerceIn(0, 1000000),
+                zone = o.optString("zone", ""),
                 sequential = o.optBoolean("sequential", false),
                 sameInterval = o.optBoolean("sameInterval", true),
                 intervalMs = o.optLong("intervalMs", DEFAULT_INTERVAL_MS),

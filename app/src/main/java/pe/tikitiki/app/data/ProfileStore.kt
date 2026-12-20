@@ -26,6 +26,19 @@ object ProfileStore {
         _profiles.value = load()
     }
 
+    fun history(): List<String> {
+        val array = JSONArray(prefs.getString("sessions", "[]") ?: "[]")
+        return List(array.length()) { array.getString(it) }
+    }
+
+    fun clearHistory() { prefs.edit().remove("sessions").apply() }
+
+    fun record(s: pe.tikitiki.app.engine.ClickEngine.State) {
+        val date = java.text.DateFormat.getDateTimeInstance(3, 3).format(java.util.Date())
+        val entry = "$date · ${get(s.profileId ?: "")?.name.orEmpty()}\n${s.taps}/${s.attempts} contactos · ${s.completed} gestos · ${s.failed} fallidos · ${s.unresolved} sin confirmar"
+        prefs.edit().putString("sessions", JSONArray(listOf(entry) + history().take(29)).toString()).apply()
+    }
+
     fun get(id: String): Profile? = _profiles.value.firstOrNull { it.id == id }
 
     @Synchronized

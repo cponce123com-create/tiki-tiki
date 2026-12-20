@@ -127,4 +127,51 @@ class EngineTest {
         detector.down(Offset.Zero)
         assertFalse(detector.up(Offset.Zero, 600))
     }
+
+    @Test fun pausaExactaYReanudaConOtrosCentros() {
+        val moved = List(5) { Point() }
+        val batches = mutableListOf<List<Point>>()
+        start(profile.copy(sequential = false, pauseEvery = 3)) { pts, _, done ->
+            batches.add(pts)
+            done(true)
+            true
+        }
+        scheduler.advanceUntilIdle()
+        assertEquals(ClickEngine.Phase.PAUSED, state.phase)
+        assertEquals(3L, state.taps)
+        assertFalse(ClickEngine.resume(emptyList()))
+        assertTrue(ClickEngine.resume(moved))
+        scheduler.advanceUntilIdle()
+        assertEquals(6L, state.taps)
+        assertTrue(batches[1].all { p -> moved.any { it === p } })
+        assertTrue(ClickEngine.resume(moved))
+        scheduler.advanceUntilIdle()
+        assertEquals(7L, state.taps)
+        assertEquals(ClickEngine.Phase.IDLE, state.phase)
+    }
+
+    @Test fun paradaEnPausaNoReanuda() {
+        start(profile.copy(pauseEvery = 1)) { _, _, done -> done(true); true }
+        scheduler.advanceUntilIdle()
+        ClickEngine.stop()
+        assertFalse(ClickEngine.resume(points))
+        scheduler.advanceUntilIdle()
+        assertEquals(1L, state.attempts)
+    }
+
+    @Test fun pausaManualDuranteEspera() {
+        start(profile.copy(intervalMs = 60000)) { _, _, done -> done(true); true }
+        scheduler.advanceTimeBy(500)
+        ClickEngine.pause()
+        scheduler.runCurrent()
+        assertEquals(ClickEngine.Phase.PAUSED, state.phase)
+        assertEquals(1L, state.sent)
+    }
+
+    @Test fun limiteFinalTienePrioridad() {
+        start(profile.copy(pauseEvery = 7)) { _, _, done -> done(true); true }
+        scheduler.advanceUntilIdle()
+        assertEquals(ClickEngine.Phase.IDLE, state.phase)
+        assertEquals(7L, state.taps)
+    }
 }

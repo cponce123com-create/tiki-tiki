@@ -42,6 +42,7 @@ class OverlayController(
     private val density = context.resources.displayMetrics.density
 
     private var profileId: String? = null
+    private var editor: ZoneEditor? = null
     private var panel: View? = null
     private var panelParams: WindowManager.LayoutParams? = null
     private var playBtn: TextView? = null
@@ -68,7 +69,6 @@ class OverlayController(
         }
         points.take(maxPoints).forEach { addTarget(it.x, it.y) }
         createPanel(profile.name)
-        savePositions()
 
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main).also { s ->
             s.launch { ClickEngine.state.collect { render(it) } }
@@ -76,7 +76,8 @@ class OverlayController(
     }
 
     fun hide() {
-        if (panel != null) savePositions()
+        closeEditor()
+        if (panel != null && !ClickEngine.state.value.isActive) savePositions()
         ClickEngine.stop()
         scope?.cancel()
         scope = null
@@ -126,7 +127,32 @@ class OverlayController(
             setOnClickListener { hide() }
         }
 
-        listOf(handle, play, status, add, remove, close).forEachIndexed { i, v ->
+        val stop = iconButton("■", STOP_RED, Color.WHITE, "Finalizar").apply {
+            setOnClickListener { ClickEngine.stop() }
+        }
+        val zone = iconButton("Zona", ACCENT, Color.WHITE, "Editar zona").apply {
+            textSize = 13f
+            setOnClickListener { editZone() }
+        }
+        val extras = LinearLayout(context).apply {
+            gravity = Gravity.CENTER
+            listOf(zone, add, remove, close).forEach { addView(it, dp(48), dp(44)) }
+        }
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = bar.background
+            bar.background = null
+            addView(bar)
+            addView(extras)
+        }
+        status.maxWidth = dp(120)
+        status.textSize = 12f
+        status.contentDescription = "Mostrar u ocultar herramientas"
+        status.setOnClickListener {
+            extras.visibility = if (extras.visibility == View.GONE) View.VISIBLE else View.GONE
+        }
+        listOf(handle, play, status, stop).forEachIndexed { i, v ->
             val lp = LinearLayout.LayoutParams(
                 if (v === status) LinearLayout.LayoutParams.WRAP_CONTENT else dp(44),
                 dp(44)
@@ -142,10 +168,10 @@ class OverlayController(
             x = dp(12)
             y = dp(80)
         }
-        makeDraggable(handle, bar, params)
-        wm.addView(bar, params)
+        makeDraggable(handle, container, params)
+        wm.addView(container, params)
 
-        panel = bar
+        panel = container
         panelParams = params
         playBtn = play
         statusTxt = status
@@ -163,13 +189,14 @@ class OverlayController(
         lastRender = if (state.phase == ClickEngine.Phase.RUNNING) now else 0L
         val running = state.isActive
 
-        playBtn?.text = if (running) "■" else "▶"
+        playBtn?.text = if (state.phase == ClickEngine.Phase.RUNNING) "Ⅱ" else if (running) "■" else "▶"
         (playBtn?.background as? GradientDrawable)?.setColor(if (running) STOP_RED else ACCENT)
 
         statusTxt?.text = when (state.phase) {
+            ClickEngine.Phase.PAUSED -> "Pausa · ${state.taps}\nMover y ▶"
             ClickEngine.Phase.COUNTDOWN -> "Empieza en ${state.countdown}…"
             ClickEngine.Phase.RUNNING ->
-                "${state.completed} gestos OK\nBaja volumen = parar"
+                "${state.completed} gestos OK\nVol − para parar"
             ClickEngine.Phase.IDLE -> when {
                 state.profileId != profileId || state.attempts == 0L -> "${targets.size} punto(s)\nArrástralos"
                 state.unresolved > 0 -> "Sin confirmar\nVer diagnóstico"
@@ -178,7 +205,7 @@ class OverlayController(
             }
         }
 
-        val editable = !running
+        val editable = state.phase == ClickEngine.Phase.IDLE
         listOf(addBtn, removeBtn).forEach {
             it?.isEnabled = editable
             it?.alpha = if (editable) 1f else 0.35f
@@ -187,7 +214,7 @@ class OverlayController(
         // Mientras corre, los puntos se ESCONDEN: si quedan visibles encima del punto de toque,
         // Android marca el toque como "tapado por otra ventana" y muchas apps lo descartan.
         targets.forEach { (v, p) ->
-            v.visibility = if (running) View.GONE else View.VISIBLE
+            v.visibility = if (running) View.GONE else if (editor != null) View.INVISIBLE else View.VISIBLE
             val newFlags = if (running) p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             else p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
             if (newFlags != p.flags) {
@@ -198,6 +225,7 @@ class OverlayController(
     }
 
     private fun togglePlay() {
+        if (ClickEngine.state.value.phase == ClickEngine.Phase.RUNNING) return ClickEngine.pause()
         if (ClickEngine.state.value.isActive) {
             ClickEngine.stop()
             return
@@ -205,7 +233,58 @@ class OverlayController(
         val id = profileId ?: return
         savePositions()
         val profile = ProfileStore.get(id) ?: return
-        ClickEngine.start(profile, currentCenters(), dispatcher)
+        val points = currentCenters()
+        val area = runCatching { Zone.decode(profile.zone) }.getOrNull()
+        val bounds = android.graphics.Rect()
+        panel?.getGlobalVisibleRect(bounds)
+        panel?.let {
+            val loc = IntArray(2)
+            it.getLocationOnScreen(loc)
+            bounds.set(loc[0], loc[1], loc[0]+it.width, loc[1]+it.height)
+        }
+        if (area == null || points.any { !area.allows(XY(it.x,it.y)) || bounds.contains(it.x,it.y) }) {
+            notifyUser("Revisa Zona y aparta el panel de los puntos")
+            return
+        }
+        if (ClickEngine.state.value.phase == ClickEngine.Phase.PAUSED) {
+            if (!ClickEngine.resume(points)) notifyUser("Finaliza con ■ y vuelve a iniciar")
+        } else ClickEngine.start(profile, points, dispatcher)
+    }
+
+    private fun notifyUser(message: String) {
+        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    private fun closeEditor() {
+        editor?.let { wm.removeView(it) }
+        editor = null
+        panel?.visibility = View.VISIBLE
+        render(ClickEngine.state.value)
+    }
+
+    private fun editZone() {
+        if (ClickEngine.state.value.isActive) return notifyUser("Primero pulsa pausa")
+        val id = profileId ?: return
+        val profile = ProfileStore.get(id) ?: return
+        val area = runCatching { Zone.decode(profile.zone) }.getOrElse {
+            notifyUser("Zona ilegible. Dibuja una nueva antes de guardar")
+            Zone()
+        }
+        val centers = currentCenters()
+        val view = ZoneEditor(context, area, centers, { zone, points ->
+            ProfileStore.get(id)?.let { ProfileStore.save(it.copy(zone = zone.encode())) }
+            ProfileStore.updatePositions(id, points.map { it.x to it.y })
+            targets.forEachIndexed { i, (v,p) ->
+                p.x += points[i].x - centers[i].x
+                p.y += points[i].y - centers[i].y
+                wm.updateViewLayout(v,p)
+            }
+            closeEditor()
+        }, ::closeEditor)
+        wm.addView(view, baseParams(-1,-1))
+        editor = view
+        panel?.visibility = View.GONE
+        targets.forEach { it.first.visibility = View.INVISIBLE }
     }
 
     // ───────────────────────── Puntos ─────────────────────────
@@ -218,7 +297,7 @@ class OverlayController(
         val m = context.resources.displayMetrics
         val p = Profile.defaultPoint(targets.size, m.widthPixels, m.heightPixels, 0)
         addTarget(p.x, p.y)
-        savePositions()
+        targets.last().first.post { savePositions() }
         render(ClickEngine.state.value)
     }
 
@@ -285,7 +364,10 @@ class OverlayController(
 
     private fun savePositions() {
         val id = profileId ?: return
-        ProfileStore.updatePositions(id, currentCenters().map { it.x to it.y })
+        if (targets.isEmpty() || targets.any { it.first.width == 0 }) return
+        val centers = currentCenters().map { it.x to it.y }
+        if (ProfileStore.get(id)?.points?.map { it.x to it.y } != centers)
+            ProfileStore.updatePositions(id, centers)
     }
 
     // ───────────────────────── Utilidades ─────────────────────────

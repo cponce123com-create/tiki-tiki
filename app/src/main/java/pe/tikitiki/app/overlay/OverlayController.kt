@@ -52,7 +52,10 @@ class OverlayController(
     private val targets = mutableListOf<Pair<TextView, WindowManager.LayoutParams>>()
     private var scope: CoroutineScope? = null
 
-    private val targetSize get() = dp(52)
+    private var settings = Profile()
+    private var fold: ((Boolean) -> Unit)? = null
+    private var previousPhase = ClickEngine.Phase.IDLE
+    private val targetSize get() = dp(settings.markerSize)
     private val maxPoints get() = min(Profile.MAX_POINTS, GestureDescription.getMaxStrokeCount())
 
     val isShowing get() = panel != null
@@ -61,6 +64,7 @@ class OverlayController(
 
     fun show(profile: Profile) {
         hide()
+        settings = profile
         profileId = profile.id
 
         val metrics = context.resources.displayMetrics
@@ -84,6 +88,8 @@ class OverlayController(
         targets.forEach { (v, _) -> runCatching { wm.removeView(v) } }
         targets.clear()
         panel?.let { runCatching { wm.removeView(it) } }
+        fold = null
+        previousPhase = ClickEngine.Phase.IDLE
         panel = null
         panelParams = null
         profileId = null
@@ -168,6 +174,38 @@ class OverlayController(
             x = dp(12)
             y = dp(80)
         }
+        val bubble = iconButton("▶", ACCENT, Color.WHITE, "Abrir controles").apply {
+            alpha = 0.78f
+            textSize = 15f
+        }
+        container.addView(bubble, dp(48), dp(48))
+        bubble.visibility = View.GONE
+        var oldX = params.x
+        var oldY = params.y
+        fold = { small ->
+            if (small != (bubble.visibility == View.VISIBLE)) {
+                if (small) {
+                    oldX = params.x
+                    oldY = params.y
+                    params.x = if (params.x > context.resources.displayMetrics.widthPixels/2)
+                        context.resources.displayMetrics.widthPixels - dp(48) else 0
+                } else {
+                    params.x = oldX
+                    params.y = oldY
+                }
+                bubble.visibility = if (small) View.VISIBLE else View.GONE
+                bar.visibility = if (small) View.GONE else View.VISIBLE
+                extras.visibility = bar.visibility
+                wm.updateViewLayout(container, params)
+            }
+        }
+        handle.contentDescription = "Toca para minimizar o arrastra para mover"
+        handle.setOnClickListener { fold?.invoke(true) }
+        bubble.setOnClickListener {
+            if (ClickEngine.state.value.isActive) togglePlay()
+            fold?.invoke(false)
+        }
+        makeDraggable(bubble, container, params)
         makeDraggable(handle, container, params)
         wm.addView(container, params)
 
@@ -188,6 +226,13 @@ class OverlayController(
             lastRender != 0L && now - lastRender < 200L) return
         lastRender = if (state.phase == ClickEngine.Phase.RUNNING) now else 0L
         val running = state.isActive
+        if (previousPhase != state.phase) {
+            if (!running || settings.compact) fold?.invoke(running)
+            previousPhase = state.phase
+        }
+        val bubble = (panel as? LinearLayout)?.getChildAt(2) as? TextView
+        bubble?.text = if (running) "Ⅱ" else "▶"
+        bubble?.contentDescription = if (running) "Pausar y mostrar controles" else "Mostrar controles"
 
         playBtn?.text = if (state.phase == ClickEngine.Phase.RUNNING) "Ⅱ" else if (running) "■" else "▶"
         (playBtn?.background as? GradientDrawable)?.setColor(if (running) STOP_RED else ACCENT)
@@ -316,7 +361,8 @@ class OverlayController(
         val number = targets.size + 1
         val size = targetSize
         val view = TextView(context).apply {
-            text = number.toString()
+            text = if (settings.numbered) number.toString() else ""
+            alpha = settings.opacity / 100f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             textSize = 16f
@@ -324,8 +370,8 @@ class OverlayController(
             contentDescription = "Punto $number"
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#B35B3DF5"))
-                setStroke(dp(3), Color.WHITE)
+                setColor(if (settings.ring) 0x410C1220 else ACCENT)
+                setStroke(dp(2), Color.WHITE)
             }
         }
         val params = baseParams(size, size).apply {
@@ -407,8 +453,9 @@ class OverlayController(
                     val dy = e.rawY - touchY
                     if (!moved && (abs(dx) > slop || abs(dy) > slop)) moved = true
                     if (moved) {
-                        params.x = startX + dx.roundToInt()
-                        params.y = startY + dy.roundToInt()
+                        val screen = context.resources.displayMetrics
+                        params.x = (startX + dx.roundToInt()).coerceIn(0,(screen.widthPixels-window.width).coerceAtLeast(0))
+                        params.y = (startY + dy.roundToInt()).coerceIn(0,(screen.heightPixels-window.height).coerceAtLeast(0))
                         runCatching { wm.updateViewLayout(window, params) }
                     }
                     true

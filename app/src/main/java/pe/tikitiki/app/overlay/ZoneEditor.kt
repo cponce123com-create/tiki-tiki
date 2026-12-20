@@ -21,42 +21,92 @@ class ZoneEditor(
     private val pen = Paint(Paint.ANTI_ALIAS_FLAG)
     private val origin = IntArray(2)
     private val hint = TextView(context)
-    private val tools = LinearLayout(context)
+    private var anchor: XY? = null
+    private var drawing = false
+    private var adjust = -1
+    private val undo = ArrayDeque<Pair<Zone,List<XY>>>()
+    private val redo = ArrayDeque<Pair<Zone,List<XY>>>()
+    private fun snapshot() = zone to points.toList()
+    private fun rememberEdit() {
+        if (undo.size >= 25) undo.removeFirst()
+        undo.addLast(snapshot())
+        redo.clear()
+    }
+    private fun restore(from: ArrayDeque<Pair<Zone,List<XY>>>, to: ArrayDeque<Pair<Zone,List<XY>>>) {
+        if (from.isEmpty()) return
+        to.addLast(snapshot())
+        val old = from.removeLast()
+        zone = old.first
+        points.clear()
+        points.addAll(old.second)
+        select("M")
+    }
+    private fun select(value: String) {
+        mode = value
+        anchor = null
+        stroke.clear()
+        hint.text = when (mode) {
+            "C" -> "Círculo · arrastra o toca centro y borde"
+            "R" -> "Rectángulo · arrastra o toca dos esquinas"
+            "X" -> "Excluir · arrastra o toca dos esquinas"
+            "L" -> "Libre · dibuja el contorno"
+            "A" -> "Ajustar · arrastra un extremo blanco"
+            else -> "Mueve puntos o elige una forma"
+        }
+    }
 
     init {
         setWillNotDraw(false)
         setBackgroundColor(0x35000000)
         val menu = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xEE151725.toInt())
+            setBackgroundColor(0xF2151725.toInt())
             setPadding(0,0,0,(24*unit).toInt())
             addView(hint)
-            addView(HorizontalScrollView(context).apply { addView(tools) })
         }
         addView(menu, LayoutParams(-1,-2,Gravity.BOTTOM))
         hint.setTextColor(Color.WHITE)
         hint.gravity = Gravity.CENTER
-        hint.text = "Arrastra puntos o elige una forma · desliza el menú"
-        fun tool(label: String, action: () -> Unit) {
-            tools.addView(Button(context).apply {
-                text = label
-                isAllCaps = false
-                setOnClickListener { action(); invalidate() }
-            })
+        hint.setPadding(0,8,0,8)
+        select("M")
+        var row = LinearLayout(context)
+        fun line() {
+            row = LinearLayout(context)
+            menu.addView(row, -1, (44*unit).toInt())
         }
+        fun tool(label: String, action: () -> Unit) {
+            row.addView(Button(context).apply {
+                text = label
+                textSize = 12f
+                setPadding(0,0,0,0)
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                setBackgroundColor(if (label == "Guardar") 0xFF5942DC.toInt() else 0xFF292D40.toInt())
+                setOnClickListener { action(); invalidate() }
+            }, LinearLayout.LayoutParams(0,-1,1f).apply { setMargins(2,2,2,2) })
+        }
+        line()
+        tool("Rectángulo") { select("R") }
+        tool("Círculo") { select("C") }
+        tool("Libre") { select("L") }
+        tool("Excluir") { select("X") }
+        line()
+        tool("Mover") { select("M") }
+        tool("Ajustar") {
+            if (zone.area?.mode in listOf("R","C")) select("A")
+            else hint.text = "Primero dibuja un rectángulo o círculo"
+        }
+        tool("Distribuir") { select("M"); distribute() }
+        tool("Limpiar") { rememberEdit(); zone = Zone(); select("M") }
+        line()
+        tool("Deshacer") { restore(undo, redo) }
+        tool("Rehacer") { restore(redo, undo) }
+        tool("Salir", cancel)
         tool("Guardar") {
-            if (points.all { zone.allows(it) && visible(it) }) applyZone(zone, points.toList())
+            if (anchor != null) hint.text = "Falta el segundo toque"
+            else if (points.all { zone.allows(it) && visible(it) }) applyZone(zone, points.toList())
             else hint.text = "Mueve los puntos rojos o pulsa Distribuir"
         }
-        tool("Salir", cancel)
-        tool("Rectángulo") { mode = "R"; hint.text = "Arrastra entre dos esquinas" }
-        tool("Círculo") { mode = "C"; hint.text = "Arrastra del centro al borde" }
-        tool("Libre") { mode = "L"; hint.text = "Dibuja el contorno y suelta" }
-        tool("Excluir") { mode = "X"; hint.text = "Dibuja un rectángulo prohibido" }
-        tool("Mover") { mode = "M"; hint.text = "Arrastra los puntos numerados" }
-        tool("Distribuir") { distribute() }
-        tool("Quitar exclusión") { zone = zone.copy(holes = zone.holes.dropLast(1)) }
-        tool("Limpiar") { zone = Zone(); mode = "M"; hint.text = "Sin restricciones de área" }
     }
 
     private fun visible(p: XY) = p.x-origin[0] in 0 until width &&
@@ -79,43 +129,70 @@ class ZoneEditor(
             selected.add(best)
             candidates.removeAll { it.distance(best) < step*2 }
         }
+        rememberEdit()
         points.clear()
         points.addAll(selected)
         mode = "M"
         hint.text = "Vista previa · ajusta los puntos y guarda"
     }
 
-    private fun draft() = Shape(if (mode == "X") "R" else mode,
+    private fun draft() = Shape(if (mode == "A") zone.area!!.mode else if (mode == "X") "R" else mode,
         if (mode == "L") stroke.toList() else listOf(stroke.first(),stroke.last()))
 
-    override fun onTouchEvent(e: MotionEvent): Boolean {
-        val p = XY(e.rawX.roundToInt(),e.rawY.roundToInt())
+    // El destino se decide al bajar el dedo. La barra nunca roba un trazo iniciado arriba.
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) drawing = e.y < getChildAt(0).top
+        if (!drawing) return super.dispatchTouchEvent(e)
+        getLocationOnScreen(origin)
+        val p = XY(e.x.roundToInt()+origin[0],e.y.roundToInt()+origin[1])
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 stroke.clear()
-                if (mode == "M") moving = points.indices.minByOrNull { points[it].distance(p) }
-                    ?.takeIf { points[it].distance(p) < 36*unit } ?: -1
-                else stroke.add(p)
+                when (mode) {
+                    "M" -> {
+                        moving = points.indices.minByOrNull { points[it].distance(p) }
+                            ?.takeIf { points[it].distance(p) < 36*unit } ?: -1
+                        if (moving >= 0) rememberEdit()
+                    }
+                    "A" -> zone.area?.let { shape ->
+                        adjust = if (shape.a.distance(p) < shape.b.distance(p)) 0 else 1
+                        stroke.addAll(shape.pts)
+                    }
+                    else -> {
+                        stroke.add(anchor ?: p)
+                        if (anchor != null) stroke.add(p)
+                    }
+                }
             }
             MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
-                if (moving >= 0) points[moving] = p
+                if (moving >= 0 && visible(p)) points[moving] = p
                 if (stroke.isNotEmpty()) {
-                    if (mode != "L" && stroke.size == 2) stroke.removeAt(1)
-                    if (stroke.size < 512 && (mode != "L" || stroke.last().distance(p) >= 3*unit)) stroke.add(p)
+                    when {
+                        adjust >= 0 -> stroke[adjust] = p
+                        mode == "L" -> if (stroke.size < 512 && stroke.last().distance(p) >= 2*unit) stroke.add(p)
+                        stroke.size == 1 -> stroke.add(p)
+                        else -> stroke[1] = p
+                    }
                     if (e.actionMasked == MotionEvent.ACTION_UP) {
                         val shape = draft()
                         if (shape.valid()) {
+                            rememberEdit()
                             zone = if (mode == "X") zone.copy(holes = zone.holes + shape)
                                 else zone.copy(area = shape)
-                            mode = "M"
-                            hint.text = "Arrastra puntos · desliza el menú para Distribuir"
+                            select("M")
+                            hint.text = "Zona lista · mueve los puntos o pulsa Distribuir"
+                        } else if (mode in listOf("C","R","X")) {
+                            anchor = stroke.first()
+                            hint.text = if (mode == "C") "Toca el borde del círculo" else "Toca la esquina opuesta"
                         } else hint.text = "Traza una zona más grande"
                         stroke.clear()
                     }
                 }
-                if (e.actionMasked == MotionEvent.ACTION_UP) moving = -1
+                if (e.actionMasked == MotionEvent.ACTION_UP) { moving = -1; adjust = -1 }
             }
-            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> { moving = -1; stroke.clear() }
+            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+                moving = -1; adjust = -1; anchor = null; stroke.clear()
+            }
         }
         invalidate()
         return true
@@ -161,6 +238,11 @@ class ZoneEditor(
             canvas.drawCircle(p.x.toFloat(),p.y.toFloat(),20*unit,pen)
             pen.color = Color.WHITE
             canvas.drawText((i+1).toString(),p.x.toFloat(),p.y+6*unit,pen)
+        }
+        pen.color = Color.WHITE
+        anchor?.let { canvas.drawCircle(it.x.toFloat(),it.y.toFloat(),7*unit,pen) }
+        if (mode == "A") (if (stroke.isEmpty()) zone.area?.pts.orEmpty() else stroke).forEach {
+            canvas.drawCircle(it.x.toFloat(),it.y.toFloat(),8*unit,pen)
         }
         canvas.restore()
     }

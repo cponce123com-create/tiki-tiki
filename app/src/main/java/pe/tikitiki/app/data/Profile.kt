@@ -11,7 +11,7 @@ enum class StopMode { NEVER, AFTER_TAPS, AFTER_MINUTES }
 data class TapPoint(
     val x: Int,
     val y: Int,
-    val intervalMs: Long = DEFAULT_INTERVAL_MS,
+    val intervalMs: Long = Profile.DEFAULT_INTERVAL_MS,
 )
 
 data class Profile(

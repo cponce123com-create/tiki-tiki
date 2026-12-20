@@ -37,6 +37,7 @@ import kotlin.math.roundToInt
 class OverlayController(
     private val context: Context,
     private val dispatcher: ClickEngine.TapDispatcher,
+    private val openGesture: (Zone) -> Unit,
 ) {
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val density = context.resources.displayMetrics.density
@@ -140,9 +141,23 @@ class OverlayController(
             textSize = 13f
             setOnClickListener { editZone() }
         }
+        val gesture = iconButton("Gesto", ACCENT, Color.WHITE, "Gesto manual").apply {
+            textSize = 12f
+            setOnClickListener {
+                if (ClickEngine.state.value.phase != ClickEngine.Phase.IDLE) {
+                    notifyUser("Finaliza primero con ■")
+                    return@setOnClickListener
+                }
+                val raw = profileId?.let { ProfileStore.get(it) }?.zone ?: return@setOnClickListener
+                val limits = runCatching { Zone.decode(raw) }.getOrNull()
+                    ?: return@setOnClickListener notifyUser("Revisa la zona")
+                hide()
+                openGesture(limits)
+            }
+        }
         val extras = LinearLayout(context).apply {
             gravity = Gravity.CENTER
-            listOf(zone, add, remove, close).forEach { addView(it, dp(48), dp(44)) }
+            listOf(zone, gesture, add, remove, close).forEach { addView(it, dp(48), dp(44)) }
         }
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL

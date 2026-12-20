@@ -153,7 +153,14 @@ class OverlayController(
         removeBtn = remove
     }
 
+    private var lastRender = 0L
+
     private fun render(state: ClickEngine.State) {
+        // Limitar los redibujados sin retrasar inicio, parada ni cuenta regresiva.
+        val now = android.os.SystemClock.uptimeMillis()
+        if (state.phase == ClickEngine.Phase.RUNNING && state.attempts > 0 &&
+            lastRender != 0L && now - lastRender < 200L) return
+        lastRender = if (state.phase == ClickEngine.Phase.RUNNING) now else 0L
         val running = state.isActive
 
         playBtn?.text = if (running) "■" else "▶"

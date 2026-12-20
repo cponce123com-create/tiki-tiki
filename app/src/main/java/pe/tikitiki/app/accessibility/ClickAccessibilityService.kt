@@ -29,6 +29,20 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
     private val main = Handler(Looper.getMainLooper())
     private var overlay: OverlayController? = null
 
+    private val screenOff = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_OFF) ClickEngine.stop()
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        androidx.core.content.ContextCompat.registerReceiver(
+            this, screenOff, android.content.IntentFilter(Intent.ACTION_SCREEN_OFF),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         ProfileStore.init(this)
@@ -61,6 +75,7 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
     }
 
     override fun onDestroy() {
+        unregisterReceiver(screenOff)
         shutdown()
         super.onDestroy()
     }

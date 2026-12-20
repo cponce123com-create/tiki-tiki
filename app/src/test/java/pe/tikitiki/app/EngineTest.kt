@@ -69,6 +69,26 @@ class EngineTest {
         assertFalse(state.isActive)
     }
 
+    @Test fun detieneDuranteCuentaRegresiva() {
+        start(profile.copy(startDelaySec = 3)) { _, _, _ -> error("Envío prematuro") }
+        scheduler.advanceTimeBy(1000)
+        ClickEngine.stop()
+        scheduler.advanceUntilIdle()
+        assertEquals(0L, state.sent)
+        assertFalse(state.isActive)
+    }
+
+    @Test fun respetaIntervaloComun() {
+        val times = mutableListOf<Long>()
+        start(profile.copy(intervalMs = 500, stopValue = 3)) { _, _, done ->
+            times.add(scheduler.currentTime)
+            done(true)
+            true
+        }
+        scheduler.advanceUntilIdle()
+        assertEquals(listOf(500L, 500L), times.zipWithNext { a, b -> b - a })
+    }
+
     @Test fun rechazo() {
         start { _, _, _ -> false }
         scheduler.advanceUntilIdle()

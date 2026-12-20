@@ -174,4 +174,50 @@ class EngineTest {
         assertEquals(ClickEngine.Phase.IDLE, state.phase)
         assertEquals(7L, state.taps)
     }
+
+    @Test fun limiteRealCincuenta() {
+        start(profile.copy(stopValue = 50)) { _, _, done -> done(true); true }
+        scheduler.advanceUntilIdle()
+        assertEquals(50L,state.attempts)
+        assertEquals(ClickEngine.Reason.LIMIT,state.reason)
+    }
+
+    @Test fun pausa45YFin50() {
+        start(profile.copy(stopValue = 50,pauseEvery = 45)) { _, _, done -> done(true); true }
+        scheduler.advanceUntilIdle()
+        assertEquals(45L,state.taps)
+        assertEquals(ClickEngine.Reason.CHECKPOINT,state.reason)
+        assertTrue(ClickEngine.resume(points))
+        scheduler.advanceUntilIdle()
+        assertEquals(50L,state.attempts)
+        assertEquals(ClickEngine.Reason.LIMIT,state.reason)
+    }
+
+    @Test fun plantillaManualSupera50() {
+        start(profile.copy(stopMode = Profile.templateStop(false), stopValue = 50)) { _, _, done -> done(true); true }
+        scheduler.advanceTimeBy(5500)
+        assertTrue(state.attempts > 50)
+        ClickEngine.pause()
+        scheduler.runCurrent()
+        assertEquals(ClickEngine.Reason.USER_PAUSE,state.reason)
+        ClickEngine.stop()
+        assertEquals(ClickEngine.Reason.MANUAL,state.reason)
+    }
+
+    @Test fun plantillaPruebaLimitada() {
+        assertEquals(StopMode.AFTER_TAPS,Profile.templateStop(true))
+    }
+
+    @Test fun bloqueoPanelNoCuenta() {
+        start { _, _, _ -> ClickEngine.stop(ClickEngine.Reason.BLOCKED); false }
+        scheduler.advanceUntilIdle()
+        assertEquals(ClickEngine.Reason.BLOCKED,state.reason)
+        assertEquals(0L,state.attempts)
+    }
+
+    @Test fun cancelacionEnUltimoIntento() {
+        start(profile.copy(stopValue=1)) { _, _, done -> done(false); true }
+        scheduler.advanceUntilIdle()
+        assertEquals(ClickEngine.Reason.CANCELLED,state.reason)
+    }
 }

@@ -35,6 +35,12 @@ data class Profile(
     val stopValue: Int = 100,
     val startDelaySec: Int = 3,
 ) {
+    fun stopLabel() = when (stopMode) {
+        StopMode.AFTER_TAPS -> "Fin: $stopValue intentos"
+        StopMode.AFTER_MINUTES -> "Fin: $stopValue min"
+        StopMode.NEVER -> "Parada manual"
+    }
+
     fun intervalFor(index: Int): Long =
         (if (sameInterval) intervalMs else points.getOrNull(index)?.intervalMs ?: intervalMs)
             .coerceAtLeast(MIN_INTERVAL_MS)
@@ -71,6 +77,8 @@ data class Profile(
     }
 
     companion object {
+        fun templateStop(isTest: Boolean) = if (isTest) StopMode.AFTER_TAPS else StopMode.NEVER
+
         const val MIN_INTERVAL_MS = 40L
         const val MAX_INTERVAL_MS = 60_000L
         const val DEFAULT_INTERVAL_MS = 100L

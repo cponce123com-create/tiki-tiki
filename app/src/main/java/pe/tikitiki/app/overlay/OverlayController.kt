@@ -167,8 +167,8 @@ class OverlayController(
             addView(bar)
             addView(extras)
         }
-        status.maxWidth = dp(120)
-        status.textSize = 12f
+        status.maxWidth = dp(146)
+        status.textSize = 11f
         status.contentDescription = "Mostrar u ocultar herramientas"
         status.setOnClickListener {
             extras.visibility = if (extras.visibility == View.GONE) View.VISIBLE else View.GONE
@@ -253,15 +253,14 @@ class OverlayController(
         (playBtn?.background as? GradientDrawable)?.setColor(if (running) STOP_RED else ACCENT)
 
         statusTxt?.text = when (state.phase) {
-            ClickEngine.Phase.PAUSED -> "Pausa · ${state.taps}\nMover y ▶"
+            ClickEngine.Phase.PAUSED -> "${state.reason.label}\n${state.attempts} · ▶ reanudar"
             ClickEngine.Phase.COUNTDOWN -> "Empieza en ${state.countdown}…"
             ClickEngine.Phase.RUNNING ->
-                "${state.completed} gestos OK\nVol − para parar"
+                "Android: ${state.completed}\n${state.attempts}/${state.limit ?: "∞"} intentos"
             ClickEngine.Phase.IDLE -> when {
-                state.profileId != profileId || state.attempts == 0L -> "${targets.size} punto(s)\nArrástralos"
-                state.unresolved > 0 -> "Sin confirmar\nVer diagnóstico"
-                state.failed > 0 -> "Interrumpido\nVer diagnóstico"
-                else -> "${state.completed} gestos OK\n${state.taps} contactos"
+                state.profileId != profileId || state.reason == ClickEngine.Reason.NONE ->
+                    "${targets.size} puntos\n${settings.stopLabel()}"
+                else -> "${state.reason.label}\n${state.attempts} intentos"
             }
         }
 
@@ -308,7 +307,21 @@ class OverlayController(
         }
         if (ClickEngine.state.value.phase == ClickEngine.Phase.PAUSED) {
             if (!ClickEngine.resume(points)) notifyUser("Finaliza con ■ y vuelve a iniciar")
-        } else ClickEngine.start(profile, points, dispatcher)
+        } else {
+            // Tras plegarse o moverse, el panel puede ocupar un punto que antes estaba libre.
+            val location = IntArray(2)
+            ClickEngine.start(profile, points, ClickEngine.TapDispatcher { batch, ms, done ->
+                val view = panel
+                view?.getLocationOnScreen(location)
+                if (view == null || batch.any {
+                    it.x in location[0] until location[0] + view.width &&
+                    it.y in location[1] until location[1] + view.height
+                }) {
+                    ClickEngine.stop(ClickEngine.Reason.BLOCKED)
+                    false
+                } else dispatcher.tap(batch, ms, done)
+            })
+        }
     }
 
     private fun notifyUser(message: String) {

@@ -12,6 +12,14 @@ import pe.tikitiki.app.data.StopMode
 object ClickEngine {
     enum class Phase { IDLE, COUNTDOWN, RUNNING, PAUSED }
 
+    enum class Reason(val label: String) {
+        NONE("En espera"), MANUAL("Parada manual"), LIMIT("Límite alcanzado"),
+        TIME("Tiempo agotado"), USER_PAUSE("Pausa manual"), CHECKPOINT("Pausa programada"),
+        WINDOW("Cambio de app"), SCREEN("Pantalla apagada"), INTERRUPTED("Interrupción"),
+        ROTATION("Cambio de pantalla"), CANCELLED("Android canceló"),
+        REJECTED("Android rechazó"), TIMEOUT("Sin respuesta"), BLOCKED("Panel sobre punto")
+    }
+
     data class State(
         val phase: Phase = Phase.IDLE,
         val countdown: Int = 0,
@@ -23,12 +31,15 @@ object ClickEngine {
         val cancelled: Long = 0,
         val rejected: Long = 0,
         val taps: Long = 0,
+        val reason: Reason = Reason.NONE,
+        val limit: Int? = null,
     ) {
         val isActive get() = phase == Phase.RUNNING || phase == Phase.COUNTDOWN
         val unresolved get() = sent - completed - cancelled
         val failed get() = cancelled + rejected
         fun report() = """
             Tiki-Tiki · ${if (sequential) "Secuencial" else "Simultáneo"}
+            ${if (reason == Reason.NONE && isActive) "En curso" else reason.label} · límite de intentos ${limit ?: "sin tope"}
             Contactos intentados: $attempts · completados: $taps
             Gestos enviados: $sent · completados: $completed
             Cancelados: $cancelled · rechazados: $rejected · sin confirmar: $unresolved
@@ -52,11 +63,11 @@ object ClickEngine {
     fun resume(points: List<Point>): Boolean =
         points.size == count && resumeGate?.complete(points.toList()) == true
 
-    private fun finish() {
+    private fun finish(reason: Reason) {
         resumeGate = null
         val last = current.value
         if (last.phase == Phase.IDLE) return
-        current.value = last.copy(phase = Phase.IDLE, countdown = 0)
+        current.value = last.copy(phase = Phase.IDLE, countdown = 0, reason = reason)
         if (last.attempts > 0) onFinished?.invoke(current.value)
     }
 
@@ -78,9 +89,11 @@ object ClickEngine {
         var checkpoint = interval
         val intervals = LongArray(n) { profile.intervalFor(it) }
         val duration = profile.tapDurationMs.coerceIn(1, intervals.min() / 2)
-        var stats = State(Phase.COUNTDOWN, profile.startDelaySec, profile.id, profile.sequential)
+        var stats = State(Phase.COUNTDOWN, profile.startDelaySec, profile.id, profile.sequential,
+            limit = profile.stopValue.takeIf { profile.stopMode == StopMode.AFTER_TAPS })
         current.value = stats
         job = CoroutineScope(Dispatchers.Main).launch {
+            var reason = Reason.INTERRUPTED
             try {
                 for (s in profile.startDelaySec downTo 1) {
                     current.value = stats.copy(countdown = s)
@@ -99,12 +112,13 @@ object ClickEngine {
                 var cursor = 0
                 while (isActive && stats.attempts < max) {
                     val now = clock()
-                    if (now >= deadline) break
+                    if (now >= deadline) { reason = Reason.TIME; break }
                     if (stats.attempts >= checkpoint || wakePause.isCompleted) {
-                        if (stats.attempts >= checkpoint) checkpoint += interval
+                        val scheduled = stats.attempts >= checkpoint
+                        if (scheduled) checkpoint += interval
                         val gate = CompletableDeferred<List<Point>>()
                         resumeGate = gate
-                        current.value = stats.copy(phase = Phase.PAUSED)
+                        current.value = stats.copy(phase = Phase.PAUSED, reason = if (scheduled) Reason.CHECKPOINT else Reason.USER_PAUSE)
                         activePoints = gate.await()
                         resumeGate = null
                         wakePause = CompletableDeferred()
@@ -146,28 +160,31 @@ object ClickEngine {
                     ensureActive()
                     stats = stats.copy(attempts = stats.attempts + batch.size)
                     if (!accepted) {
+                        reason = Reason.REJECTED
                         stats = stats.copy(rejected = stats.rejected + 1)
                         current.value = stats
                         break
                     }
                     stats = stats.copy(sent = stats.sent + 1)
                     current.value = stats
-                    val ok = withTimeoutOrNull(duration + 2000) { result.await() } ?: break
+                    val ok = withTimeoutOrNull(duration + 2000) { result.await() }
+                    if (ok == null) { reason = Reason.TIMEOUT; break }
                     stats = if (ok) stats.copy(completed = stats.completed + 1,
                         taps = stats.taps + batch.size)
                     else stats.copy(cancelled = stats.cancelled + 1)
                     current.value = stats
-                    if (!ok) break
+                    if (!ok) { reason = Reason.CANCELLED; break }
+                    if (stats.attempts >= max) reason = Reason.LIMIT
                 }
             } finally {
-                if (isActive) finish()
+                if (isActive) finish(reason)
             }
         }
     }
 
-    fun stop() {
+    fun stop(reason: Reason = Reason.MANUAL) {
         job?.cancel()
         job = null
-        finish()
+        finish(reason)
     }
 }

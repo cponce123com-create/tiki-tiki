@@ -73,7 +73,7 @@ fun LibraryCard(profiles: List<Profile>, edit: (Profile) -> Unit, test: () -> Un
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (screen) {
                     "Plantillas" -> {
-                        Text("Personaliza la plantilla antes de guardarla.")
+                        Text("Prueba termina tras 10 intentos. Las demás usan parada manual. Puedes fijar un límite antes de guardar.")
                         listOf("Individual","Multipunto","Por zona","Accesible","Prueba").forEachIndexed { i,label ->
                             OutlinedButton({
                                 val m = context.resources.displayMetrics
@@ -81,7 +81,7 @@ fun LibraryCard(profiles: List<Profile>, edit: (Profile) -> Unit, test: () -> Un
                                 val p = Profile(name=label,intervalMs=interval,
                                     points=List(listOf(1,5,3,1,1)[i]) { Profile.defaultPoint(it,m.widthPixels,m.heightPixels,interval) },
                                     markerSize=if (i==3) 52 else 36, opacity=if (i==3) 100 else 65,
-                                    compact=i!=3,stopMode=StopMode.AFTER_TAPS,stopValue=if (i==4) 10 else 50)
+                                    compact=i!=3,stopMode=Profile.templateStop(i==4),stopValue=if (i==4) 10 else 100)
                                 screen = ""
                                 edit(p)
                             },Modifier.fillMaxWidth()) { Text(label) }

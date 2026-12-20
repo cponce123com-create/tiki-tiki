@@ -37,7 +37,7 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
 
     private val screenOff = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_SCREEN_OFF) { dismissGesture(); ClickEngine.stop() }
+            if (intent.action == Intent.ACTION_SCREEN_OFF) { dismissGesture(); ClickEngine.stop(ClickEngine.Reason.SCREEN) }
         }
     }
 
@@ -123,7 +123,7 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
         if (next == packageName && event.className?.toString() != pe.tikitiki.app.MainActivity::class.java.name) return
         if (foreground != next) dismissGesture()
         if (foreground != next && ClickEngine.state.value.phase != ClickEngine.Phase.IDLE) {
-            ClickEngine.stop()
+            ClickEngine.stop(ClickEngine.Reason.WINDOW)
         }
         foreground = next
     }
@@ -131,13 +131,13 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         dismissGesture()
-        ClickEngine.stop()
+        ClickEngine.stop(ClickEngine.Reason.ROTATION)
         overlay?.hide()
     }
 
     override fun onInterrupt() {
         dismissGesture()
-        ClickEngine.stop()
+        ClickEngine.stop(ClickEngine.Reason.INTERRUPTED)
     }
 
     /** Botón de pánico: Bajar volumen detiene los toques. */
@@ -166,7 +166,7 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
 
     private fun shutdown() {
         dismissGesture()
-        ClickEngine.stop()
+        ClickEngine.stop(ClickEngine.Reason.INTERRUPTED)
         overlay?.hide()
         overlay = null
         if (instance === this) instance = null
@@ -174,6 +174,9 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
     }
 
     /** Abre el panel flotante con el perfil indicado. */
+    fun canRunLocalCheck() = overlay?.isShowing != true && !pending && manual == null &&
+        ClickEngine.state.value.phase == ClickEngine.Phase.IDLE
+
     fun openPanel(profileId: String): Boolean {
         val profile = ProfileStore.get(profileId) ?: return false
         dismissGesture()

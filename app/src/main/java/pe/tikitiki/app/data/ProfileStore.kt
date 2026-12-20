@@ -62,7 +62,7 @@ object ProfileStore {
 
     fun record(s: pe.tikitiki.app.engine.ClickEngine.State) {
         val date = java.text.DateFormat.getDateTimeInstance(3, 3).format(java.util.Date())
-        val entry = "$date · ${get(s.profileId ?: "")?.name.orEmpty()}\n${s.taps}/${s.attempts} contactos · ${s.completed} gestos · ${s.failed} fallidos · ${s.unresolved} sin confirmar"
+        val entry = "$date · ${s.reason.label} · ${get(s.profileId ?: "")?.name.orEmpty()}\n${s.taps}/${s.attempts} contactos · ${s.completed} gestos · ${s.failed} fallidos · ${s.unresolved} sin confirmar"
         val edit = prefs.edit().putString("sessions", JSONArray(listOf(entry) + history().take(29)).toString())
         val delta = listOf(1L,s.attempts,s.completed,s.failed,s.unresolved)
         totals().forEachIndexed { i,v -> edit.putLong(counters[i],v + delta[i]) }

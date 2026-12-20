@@ -1,0 +1,321 @@
+package pe.tikitiki.app.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import pe.tikitiki.app.data.Profile
+import pe.tikitiki.app.data.StopMode
+
+private val SPEED_PRESETS = listOf(
+    "Turbo" to 40L,
+    "Rápido" to 100L,
+    "Normal" to 500L,
+    "Lento" to 1000L,
+)
+private val DURATION_PRESETS = listOf("Corto" to 10L, "Normal" to 50L, "Largo" to 200L)
+private val DELAY_PRESETS = listOf(0, 3, 5, 10)
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun EditorScreen(
+    initial: Profile?,
+    onSave: (Profile) -> Unit,
+    onBack: () -> Unit,
+) {
+    val base = remember(initial) { initial ?: Profile(name = "") }
+    val metrics = LocalContext.current.resources.displayMetrics
+
+    var name by rememberSaveable { mutableStateOf(base.name) }
+    var count by rememberSaveable { mutableIntStateOf(base.points.size.coerceIn(1, Profile.MAX_POINTS)) }
+    var sameInterval by rememberSaveable { mutableStateOf(base.sameInterval) }
+    var intervalText by rememberSaveable { mutableStateOf(base.intervalMs.toString()) }
+    val perPoint = remember {
+        mutableStateListOf<String>().apply {
+            repeat(Profile.MAX_POINTS) { i ->
+                add((base.points.getOrNull(i)?.intervalMs ?: base.intervalMs).toString())
+            }
+        }
+    }
+    var duration by rememberSaveable { mutableStateOf(base.tapDurationMs) }
+    var stopMode by rememberSaveable { mutableStateOf(base.stopMode) }
+    var stopText by rememberSaveable { mutableStateOf(base.stopValue.toString()) }
+    var delaySec by rememberSaveable { mutableIntStateOf(base.startDelaySec) }
+
+    val intervalMs = parseInterval(intervalText)
+
+    fun build(): Profile {
+        val points = (0 until count).map { i ->
+            val pos = base.points.getOrNull(i)
+                ?: Profile.defaultPoint(i, metrics.widthPixels, metrics.heightPixels, intervalMs)
+            pos.copy(intervalMs = if (sameInterval) intervalMs else parseInterval(perPoint[i]))
+        }
+        return base.copy(
+            name = name.trim().ifEmpty { "Perfil ${count} puntos" },
+            points = points,
+            sameInterval = sameInterval,
+            intervalMs = intervalMs,
+            tapDurationMs = duration,
+            stopMode = stopMode,
+            stopValue = stopText.toIntOrNull()?.coerceIn(1, 1_000_000) ?: 100,
+            startDelaySec = delaySec,
+        )
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(if (initial == null) "Nuevo perfil" else "Editar perfil") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver") }
+                },
+            )
+        },
+        bottomBar = {
+            Surface(tonalElevation = 3.dp) {
+                Button(
+                    onClick = { onSave(build()) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(16.dp)
+                        .height(56.dp),
+                ) {
+                    Icon(Icons.Filled.Check, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Guardar", style = MaterialTheme.typography.titleMedium)
+                }
+            }
+        },
+    ) { padding ->
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it.take(40) },
+                label = { Text("Nombre del perfil") },
+                placeholder = { Text("Ej.: Juego, Pruebas, Live") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            // ── Puntos ──
+            Section("¿Cuántos puntos?", "Luego los colocas arrastrándolos en el panel flotante.") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilledTonalIconButton(
+                        onClick = { if (count > 1) count-- },
+                        enabled = count > 1,
+                        modifier = Modifier.size(52.dp),
+                    ) { Icon(Icons.Filled.Remove, "Menos puntos") }
+                    Text(
+                        "$count",
+                        style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 28.dp),
+                    )
+                    FilledTonalIconButton(
+                        onClick = { if (count < Profile.MAX_POINTS) count++ },
+                        enabled = count < Profile.MAX_POINTS,
+                        modifier = Modifier.size(52.dp),
+                    ) { Icon(Icons.Filled.Add, "Más puntos") }
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        "máx. ${Profile.MAX_POINTS}",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+
+            // ── Velocidad ──
+            Section("Velocidad", Profile.tapsPerSecond(intervalMs) + " por punto") {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SPEED_PRESETS.forEach { (label, ms) ->
+                        FilterChip(
+                            selected = intervalMs == ms,
+                            onClick = { intervalText = ms.toString() },
+                            label = { Text("$label · ${Profile.formatMs(ms)}") },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                MsField(
+                    value = intervalText,
+                    onChange = { intervalText = it },
+                    label = "Intervalo personalizado",
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Velocidad distinta por punto", fontWeight = FontWeight.Medium)
+                        Text(
+                            "Cada punto con su propio intervalo",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = !sameInterval, onCheckedChange = { sameInterval = !it })
+                }
+                if (!sameInterval) {
+                    Spacer(Modifier.height(8.dp))
+                    (0 until count).forEach { i ->
+                        MsField(
+                            value = perPoint[i],
+                            onChange = { perPoint[i] = it },
+                            label = "Punto ${i + 1}",
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                    }
+                }
+            }
+
+            // ── Duración del toque ──
+            Section("Duración de cada toque", "Corto funciona para casi todo. Largo sirve para botones que piden mantener.") {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DURATION_PRESETS.forEach { (label, ms) ->
+                        FilterChip(
+                            selected = duration == ms,
+                            onClick = { duration = ms },
+                            label = { Text("$label · $ms ms") },
+                        )
+                    }
+                }
+            }
+
+            // ── Parada ──
+            Section("¿Cuándo detener?", "Siempre puedes parar con ■ o con Bajar volumen.") {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(stopMode == StopMode.NEVER, { stopMode = StopMode.NEVER }, { Text("Yo lo detengo") })
+                    FilterChip(stopMode == StopMode.AFTER_TAPS, { stopMode = StopMode.AFTER_TAPS }, { Text("Tras N toques") })
+                    FilterChip(stopMode == StopMode.AFTER_MINUTES, { stopMode = StopMode.AFTER_MINUTES }, { Text("Tras X minutos") })
+                }
+                if (stopMode != StopMode.NEVER) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = stopText,
+                        onValueChange = { v -> stopText = v.filter { it.isDigit() }.take(7) },
+                        label = { Text(if (stopMode == StopMode.AFTER_TAPS) "Número de toques (total)" else "Minutos") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
+            // ── Cuenta regresiva ──
+            Section("Cuenta regresiva", "Tiempo para acomodarte antes del primer toque.") {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DELAY_PRESETS.forEach { s ->
+                        FilterChip(
+                            selected = delaySec == s,
+                            onClick = { delaySec = s },
+                            label = { Text(if (s == 0) "Sin espera" else "$s s") },
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String, subtitle: String, content: @Composable () -> Unit) {
+    Card(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun MsField(
+    value: String,
+    onChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    val ms = value.toLongOrNull()
+    val error = ms == null || ms < Profile.MIN_INTERVAL_MS || ms > Profile.MAX_INTERVAL_MS
+    OutlinedTextField(
+        value = value,
+        onValueChange = { v -> onChange(v.filter { it.isDigit() }.take(6)) },
+        label = { Text(label) },
+        suffix = { Text("ms") },
+        isError = error,
+        supportingText = {
+            Text(
+                if (error) "Entre ${Profile.MIN_INTERVAL_MS} y ${Profile.MAX_INTERVAL_MS} ms"
+                else "1000 ms = 1 segundo"
+            )
+        },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        singleLine = true,
+        modifier = modifier.fillMaxWidth(),
+    )
+}
+
+private fun parseInterval(text: String): Long =
+    (text.toLongOrNull() ?: Profile.DEFAULT_INTERVAL_MS)
+        .coerceIn(Profile.MIN_INTERVAL_MS, Profile.MAX_INTERVAL_MS)

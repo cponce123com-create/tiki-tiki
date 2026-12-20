@@ -1,0 +1,108 @@
+package pe.tikitiki.app.data
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+/** Cuándo se detiene la secuencia de toques automáticamente. */
+enum class StopMode { NEVER, AFTER_TAPS, AFTER_MINUTES }
+
+/** Un punto en la pantalla. x/y son coordenadas absolutas (px) del centro del punto. */
+data class TapPoint(
+    val x: Int,
+    val y: Int,
+    val intervalMs: Long = DEFAULT_INTERVAL_MS,
+)
+
+data class Profile(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String = "Mi perfil",
+    val points: List<TapPoint> = emptyList(),
+    /** true = todos los puntos usan [intervalMs]; false = cada punto usa su propio intervalo. */
+    val sameInterval: Boolean = true,
+    val intervalMs: Long = DEFAULT_INTERVAL_MS,
+    val tapDurationMs: Long = 10,
+    val stopMode: StopMode = StopMode.NEVER,
+    /** Número de toques o de minutos, según [stopMode]. */
+    val stopValue: Int = 100,
+    val startDelaySec: Int = 3,
+) {
+    fun intervalFor(index: Int): Long =
+        (if (sameInterval) intervalMs else points.getOrNull(index)?.intervalMs ?: intervalMs)
+            .coerceAtLeast(MIN_INTERVAL_MS)
+
+    fun speedSummary(): String =
+        if (sameInterval) "cada ${formatMs(intervalMs)}" else "velocidad por punto"
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("name", name)
+        put("sameInterval", sameInterval)
+        put("intervalMs", intervalMs)
+        put("tapDurationMs", tapDurationMs)
+        put("stopMode", stopMode.name)
+        put("stopValue", stopValue)
+        put("startDelaySec", startDelaySec)
+        put("points", JSONArray().apply {
+            points.forEach { p ->
+                put(JSONObject().apply {
+                    put("x", p.x)
+                    put("y", p.y)
+                    put("intervalMs", p.intervalMs)
+                })
+            }
+        })
+    }
+
+    companion object {
+        const val MIN_INTERVAL_MS = 40L
+        const val MAX_INTERVAL_MS = 60_000L
+        const val DEFAULT_INTERVAL_MS = 100L
+        const val MAX_POINTS = 10
+
+        fun fromJson(o: JSONObject): Profile {
+            val arr = o.optJSONArray("points") ?: JSONArray()
+            val pts = (0 until arr.length()).map { i ->
+                val p = arr.getJSONObject(i)
+                TapPoint(p.getInt("x"), p.getInt("y"), p.optLong("intervalMs", DEFAULT_INTERVAL_MS))
+            }
+            return Profile(
+                id = o.getString("id"),
+                name = o.optString("name", "Mi perfil"),
+                points = pts,
+                sameInterval = o.optBoolean("sameInterval", true),
+                intervalMs = o.optLong("intervalMs", DEFAULT_INTERVAL_MS),
+                tapDurationMs = o.optLong("tapDurationMs", 10),
+                stopMode = runCatching { StopMode.valueOf(o.optString("stopMode")) }
+                    .getOrDefault(StopMode.NEVER),
+                stopValue = o.optInt("stopValue", 100),
+                startDelaySec = o.optInt("startDelaySec", 3),
+            )
+        }
+
+        /** Posición inicial del punto número [index], repartidos en el centro de la pantalla. */
+        fun defaultPoint(index: Int, screenW: Int, screenH: Int, intervalMs: Long): TapPoint {
+            val cols = 3
+            val col = index % cols
+            val row = index / cols
+            val stepX = screenW / 5
+            val stepY = screenH / 9
+            val x = screenW / 2 + (col - 1) * stepX
+            val y = screenH / 3 + row * stepY
+            return TapPoint(x, y, intervalMs)
+        }
+
+        fun formatMs(ms: Long): String = when {
+            ms >= 60_000 && ms % 60_000 == 0L -> "${ms / 60_000} min"
+            ms >= 1000 && ms % 1000 == 0L -> "${ms / 1000} s"
+            ms >= 1000 -> String.format(java.util.Locale.US, "%.1f s", ms / 1000.0)
+            else -> "$ms ms"
+        }
+
+        fun tapsPerSecond(ms: Long): String {
+            val tps = 1000.0 / ms.coerceAtLeast(1)
+            return if (tps >= 1) String.format(java.util.Locale.US, "≈ %.0f toques por segundo", tps)
+            else String.format(java.util.Locale.US, "1 toque cada %.1f s", ms / 1000.0)
+        }
+    }
+}

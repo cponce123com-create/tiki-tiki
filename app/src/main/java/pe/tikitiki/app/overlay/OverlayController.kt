@@ -1,0 +1,352 @@
+package pe.tikitiki.app.overlay
+
+import android.accessibilityservice.GestureDescription
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Point
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.TextView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import pe.tikitiki.app.data.Profile
+import pe.tikitiki.app.data.ProfileStore
+import pe.tikitiki.app.engine.ClickEngine
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * Dibuja el panel flotante y los puntos numerados encima de cualquier app.
+ *
+ * Panel:  [⠿ mover] [▶/■] [estado] [+] [−] [✕]
+ * Puntos: círculos numerados que se arrastran con el dedo. Mientras corre la secuencia
+ *         se vuelven semitransparentes y "atravesables", para que el toque llegue a la app de abajo.
+ */
+@SuppressLint("ClickableViewAccessibility", "SetTextI18n")
+class OverlayController(
+    private val context: Context,
+    private val dispatcher: ClickEngine.TapDispatcher,
+) {
+    private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val density = context.resources.displayMetrics.density
+
+    private var profileId: String? = null
+    private var panel: View? = null
+    private var panelParams: WindowManager.LayoutParams? = null
+    private var playBtn: TextView? = null
+    private var statusTxt: TextView? = null
+    private var addBtn: TextView? = null
+    private var removeBtn: TextView? = null
+    private val targets = mutableListOf<Pair<TextView, WindowManager.LayoutParams>>()
+    private var scope: CoroutineScope? = null
+    private var lastTaps = 0L
+
+    private val targetSize get() = dp(52)
+    private val maxPoints get() = min(Profile.MAX_POINTS, GestureDescription.getMaxStrokeCount())
+
+    val isShowing get() = panel != null
+
+    // ───────────────────────── Mostrar / ocultar ─────────────────────────
+
+    fun show(profile: Profile) {
+        hide()
+        profileId = profile.id
+        lastTaps = 0
+
+        val metrics = context.resources.displayMetrics
+        val points = profile.points.ifEmpty {
+            listOf(Profile.defaultPoint(0, metrics.widthPixels, metrics.heightPixels, profile.intervalMs))
+        }
+        points.take(maxPoints).forEach { addTarget(it.x, it.y) }
+        createPanel(profile.name)
+        savePositions()
+
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main).also { s ->
+            s.launch { ClickEngine.state.collect { render(it) } }
+        }
+    }
+
+    fun hide() {
+        if (panel != null) savePositions()
+        ClickEngine.stop()
+        scope?.cancel()
+        scope = null
+        targets.forEach { (v, _) -> runCatching { wm.removeView(v) } }
+        targets.clear()
+        panel?.let { runCatching { wm.removeView(it) } }
+        panel = null
+        panelParams = null
+        profileId = null
+    }
+
+    // ───────────────────────── Panel de control ─────────────────────────
+
+    private fun createPanel(title: String) {
+        val bar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(30).toFloat()
+                setColor(Color.parseColor("#EE1C1B29"))
+            }
+            elevation = dp(8).toFloat()
+        }
+
+        val handle = iconButton("⠿", Color.TRANSPARENT, Color.parseColor("#99FFFFFF"), "Mover panel")
+        val play = iconButton("▶", ACCENT, Color.WHITE, "Iniciar o detener").apply {
+            textSize = 18f
+            setOnClickListener { togglePlay() }
+        }
+        val status = TextView(context).apply {
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(10), 0, dp(10), 0)
+            minWidth = dp(92)
+            maxLines = 2
+            text = title
+        }
+        val add = iconButton("+", Color.parseColor("#33FFFFFF"), Color.WHITE, "Agregar punto").apply {
+            setOnClickListener { addPoint() }
+        }
+        val remove = iconButton("−", Color.parseColor("#33FFFFFF"), Color.WHITE, "Quitar punto").apply {
+            setOnClickListener { removePoint() }
+        }
+        val close = iconButton("✕", Color.TRANSPARENT, Color.parseColor("#CCFFFFFF"), "Cerrar panel").apply {
+            setOnClickListener { hide() }
+        }
+
+        listOf(handle, play, status, add, remove, close).forEachIndexed { i, v ->
+            val lp = LinearLayout.LayoutParams(
+                if (v === status) LinearLayout.LayoutParams.WRAP_CONTENT else dp(44),
+                dp(44)
+            )
+            if (i > 0) lp.marginStart = dp(4)
+            bar.addView(v, lp)
+        }
+
+        val params = baseParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT
+        ).apply {
+            x = dp(12)
+            y = dp(80)
+        }
+        makeDraggable(handle, bar, params)
+        wm.addView(bar, params)
+
+        panel = bar
+        panelParams = params
+        playBtn = play
+        statusTxt = status
+        addBtn = add
+        removeBtn = remove
+    }
+
+    private fun render(state: ClickEngine.State) {
+        val running = state.isActive
+        if (state.taps > 0) lastTaps = state.taps
+
+        playBtn?.text = if (running) "■" else "▶"
+        (playBtn?.background as? GradientDrawable)?.setColor(if (running) STOP_RED else ACCENT)
+
+        statusTxt?.text = when (state.phase) {
+            ClickEngine.Phase.COUNTDOWN -> "Empieza en ${state.countdown}…"
+            ClickEngine.Phase.RUNNING -> "${state.taps} toques\nBaja volumen = parar"
+            ClickEngine.Phase.IDLE ->
+                if (lastTaps > 0) "Listo: $lastTaps toques" else "${targets.size} punto(s)\nArrástralos"
+        }
+
+        val editable = !running
+        listOf(addBtn, removeBtn).forEach {
+            it?.isEnabled = editable
+            it?.alpha = if (editable) 1f else 0.35f
+        }
+
+        targets.forEach { (v, p) ->
+            v.alpha = if (running) 0.55f else 1f
+            val newFlags = if (running) p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            else p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            if (newFlags != p.flags) {
+                p.flags = newFlags
+                runCatching { wm.updateViewLayout(v, p) }
+            }
+        }
+    }
+
+    private fun togglePlay() {
+        if (ClickEngine.state.value.isActive) {
+            ClickEngine.stop()
+            return
+        }
+        val id = profileId ?: return
+        savePositions()
+        val profile = ProfileStore.get(id) ?: return
+        lastTaps = 0
+        ClickEngine.start(profile, currentCenters(), dispatcher)
+    }
+
+    // ───────────────────────── Puntos ─────────────────────────
+
+    private fun addPoint() {
+        if (targets.size >= maxPoints) {
+            statusTxt?.text = "Máximo $maxPoints puntos"
+            return
+        }
+        val m = context.resources.displayMetrics
+        val p = Profile.defaultPoint(targets.size, m.widthPixels, m.heightPixels, 0)
+        addTarget(p.x, p.y)
+        savePositions()
+        render(ClickEngine.state.value)
+    }
+
+    private fun removePoint() {
+        if (targets.size <= 1) {
+            statusTxt?.text = "Necesitas al menos 1 punto"
+            return
+        }
+        val (v, _) = targets.removeAt(targets.lastIndex)
+        runCatching { wm.removeView(v) }
+        savePositions()
+        render(ClickEngine.state.value)
+    }
+
+    private fun addTarget(centerX: Int, centerY: Int) {
+        val number = targets.size + 1
+        val size = targetSize
+        val view = TextView(context).apply {
+            text = number.toString()
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            contentDescription = "Punto $number"
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#B35B3DF5"))
+                setStroke(dp(3), Color.WHITE)
+            }
+        }
+        val params = baseParams(size, size).apply {
+            x = centerX - size / 2
+            y = centerY - size / 2
+        }
+        makeDraggable(view, view, params) { savePositions() }
+        wm.addView(view, params)
+        targets.add(view to params)
+
+        // Algunas pantallas desplazan la ventana (barra de estado, notch). Corregimos una vez
+        // para que el centro del círculo quede exactamente donde se guardó.
+        view.post {
+            val loc = IntArray(2)
+            view.getLocationOnScreen(loc)
+            val dx = (centerX - size / 2) - loc[0]
+            val dy = (centerY - size / 2) - loc[1]
+            if (dx != 0 || dy != 0) {
+                params.x += dx
+                params.y += dy
+                runCatching { wm.updateViewLayout(view, params) }
+            }
+        }
+    }
+
+    /** Centro real de cada punto en coordenadas de pantalla: ahí es donde se toca. */
+    private fun currentCenters(): List<Point> = targets.map { (v, p) ->
+        val loc = IntArray(2)
+        v.getLocationOnScreen(loc)
+        if (loc[0] == 0 && loc[1] == 0 && !v.isAttachedToWindow) {
+            Point(p.x + targetSize / 2, p.y + targetSize / 2)
+        } else {
+            Point(loc[0] + v.width / 2, loc[1] + v.height / 2)
+        }
+    }
+
+    private fun savePositions() {
+        val id = profileId ?: return
+        ProfileStore.updatePositions(id, currentCenters().map { it.x to it.y })
+    }
+
+    // ───────────────────────── Utilidades ─────────────────────────
+
+    private fun baseParams(w: Int, h: Int) = WindowManager.LayoutParams(
+        w, h,
+        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+        PixelFormat.TRANSLUCENT
+    ).apply { gravity = Gravity.TOP or Gravity.START }
+
+    /** Arrastrar [handle] mueve la ventana de [window]. Un toque sin mover se trata como clic. */
+    private fun makeDraggable(
+        handle: View,
+        window: View,
+        params: WindowManager.LayoutParams,
+        onDrop: (() -> Unit)? = null,
+    ) {
+        var startX = 0
+        var startY = 0
+        var touchX = 0f
+        var touchY = 0f
+        var moved = false
+        val slop = dp(6)
+        handle.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = params.x; startY = params.y
+                    touchX = e.rawX; touchY = e.rawY
+                    moved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - touchX
+                    val dy = e.rawY - touchY
+                    if (!moved && (abs(dx) > slop || abs(dy) > slop)) moved = true
+                    if (moved) {
+                        params.x = startX + dx.roundToInt()
+                        params.y = startY + dy.roundToInt()
+                        runCatching { wm.updateViewLayout(window, params) }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (moved) onDrop?.invoke() else if (e.actionMasked == MotionEvent.ACTION_UP) handle.performClick()
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun iconButton(label: String, bg: Int, fg: Int, desc: String) = TextView(context).apply {
+        text = label
+        gravity = Gravity.CENTER
+        textSize = 20f
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(fg)
+        contentDescription = desc
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(bg)
+        }
+    }
+
+    private fun dp(v: Int) = (v * density).roundToInt()
+
+    private companion object {
+        val ACCENT = Color.parseColor("#5B3DF5")
+        val STOP_RED = Color.parseColor("#E5484D")
+    }
+}

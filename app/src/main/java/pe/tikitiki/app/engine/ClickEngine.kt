@@ -2,126 +2,134 @@ package pe.tikitiki.app.engine
 
 import android.graphics.Point
 import android.os.SystemClock
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import java.util.concurrent.atomic.AtomicLong
 import pe.tikitiki.app.data.Profile
 import pe.tikitiki.app.data.StopMode
 
-/**
- * Motor de toques.
- *
- * Android cancela un gesto en curso cuando se envía otro, así que NO usamos un bucle
- * independiente por punto. En su lugar, un único bucle calcula qué puntos "tocan" en
- * cada momento y los envía juntos en un solo gesto (un trazo por punto).
- */
+/** El servicio y los controles se ejecutan en Main. Solo hay un gesto pendiente. */
 object ClickEngine {
-
     enum class Phase { IDLE, COUNTDOWN, RUNNING }
 
     data class State(
         val phase: Phase = Phase.IDLE,
         val countdown: Int = 0,
-        /** Toques que Android confirmó como completados. */
-        val taps: Long = 0,
-        /** Toques que Android canceló o rechazó. */
-        val failed: Long = 0,
         val profileId: String? = null,
+        val sequential: Boolean = true,
+        val attempts: Long = 0,
+        val sent: Long = 0,
+        val completed: Long = 0,
+        val cancelled: Long = 0,
+        val rejected: Long = 0,
+        val taps: Long = 0,
     ) {
         val isActive get() = phase != Phase.IDLE
+        val unresolved get() = sent - completed - cancelled
+        val failed get() = cancelled + rejected
+        fun report() = """
+            Tiki-Tiki · ${if (sequential) "Secuencial" else "Simultáneo"}
+            Contactos intentados: $attempts · completados: $taps
+            Gestos enviados: $sent · completados: $completed
+            Cancelados: $cancelled · rechazados: $rejected · sin confirmar: $unresolved
+            Android confirma gestos. La app de destino decide el resultado.
+        """.trimIndent()
     }
 
-    /**
-     * Envía un gesto con varios toques simultáneos. Lo implementa el servicio de accesibilidad.
-     * [onResult] se llama con (puntos, completado) cuando Android termina o cancela el gesto.
-     */
     fun interface TapDispatcher {
-        fun tap(points: List<Point>, durationMs: Long, onResult: (Int, Boolean) -> Unit)
+        fun tap(points: List<Point>, durationMs: Long, onResult: (Boolean) -> Unit): Boolean
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null
-    @Volatile private var generation = 0
+    private val current = MutableStateFlow(State())
+    val state = current.asStateFlow()
 
-    private val completed = AtomicLong()
-    private val failed = AtomicLong()
-
-    private val _state = MutableStateFlow(State())
-    val state: StateFlow<State> = _state.asStateFlow()
-
-    fun start(profile: Profile, positions: List<Point>, dispatcher: TapDispatcher) {
+    fun start(
+        profile: Profile, positions: List<Point>, dispatcher: TapDispatcher,
+        clock: () -> Long = { SystemClock.uptimeMillis() },
+    ) {
         stop()
         if (positions.isEmpty()) return
-        val gen = ++generation
         val n = positions.size
         val intervals = LongArray(n) { profile.intervalFor(it) }
-        // El toque debe durar menos que el intervalo más corto, si no se pisan entre sí.
-        val duration = profile.tapDurationMs.coerceIn(1, (intervals.min() / 2).coerceAtLeast(1))
-
-        job = scope.launch {
+        val duration = profile.tapDurationMs.coerceIn(1, intervals.min() / 2)
+        var stats = State(Phase.COUNTDOWN, profile.startDelaySec, profile.id, profile.sequential)
+        current.value = stats
+        job = CoroutineScope(Dispatchers.Main).launch {
             try {
                 for (s in profile.startDelaySec downTo 1) {
-                    _state.value = State(Phase.COUNTDOWN, s, 0, 0, profile.id)
+                    current.value = stats.copy(countdown = s)
                     delay(1000)
                 }
-                completed.set(0)
-                failed.set(0)
-                _state.value = State(Phase.RUNNING, 0, 0, 0, profile.id)
-
-                val start = SystemClock.uptimeMillis()
+                stats = stats.copy(phase = Phase.RUNNING, countdown = 0)
+                current.value = stats
+                delay(50) // Dejar que el panel oculte los marcadores.
+                val start = clock()
                 val next = LongArray(n) { start }
+                val limit = profile.stopValue.coerceAtLeast(1).toLong()
                 val deadline = if (profile.stopMode == StopMode.AFTER_MINUTES)
-                    start + profile.stopValue.coerceAtLeast(1) * 60_000L else Long.MAX_VALUE
-                val maxTaps = if (profile.stopMode == StopMode.AFTER_TAPS)
-                    profile.stopValue.coerceAtLeast(1).toLong() else Long.MAX_VALUE
-                var taps = 0L
-
-                while (isActive && gen == generation) {
-                    val now = SystemClock.uptimeMillis()
+                    start + limit * 60_000 else Long.MAX_VALUE
+                val max = if (profile.stopMode == StopMode.AFTER_TAPS) limit else Long.MAX_VALUE
+                var ready = start
+                var cursor = 0
+                while (isActive && stats.attempts < max) {
+                    val now = clock()
                     if (now >= deadline) break
-
-                    val due = ArrayList<Point>(n)
-                    for (i in 0 until n) {
-                        if (next[i] <= now) {
-                            if (taps + due.size >= maxTaps) break
-                            due.add(positions[i])
-                            next[i] += intervals[i]
-                            // Si el sistema se atrasó, no acumulamos toques pendientes.
-                            if (next[i] < now) next[i] = now + intervals[i]
-                        }
+                    val wake = maxOf(ready, next.min()).coerceAtMost(deadline)
+                    if (wake > now) {
+                        delay(wake - now)
+                        continue
                     }
-                    if (due.isNotEmpty()) {
-                        dispatcher.tap(due, duration) { count, ok ->
-                            if (gen != generation || _state.value.phase != Phase.RUNNING) return@tap
-                            if (ok) completed.addAndGet(count.toLong()) else failed.addAndGet(count.toLong())
-                            _state.value = State(Phase.RUNNING, 0, completed.get(), failed.get(), profile.id)
+                    val batch = ArrayList<Point>(n)
+                    for (offset in 0 until n) {
+                        val i = (cursor + offset) % n
+                        if (next[i] > now) continue
+                        batch.add(positions[i])
+                        next[i] = now + intervals[i]
+                        if (profile.sequential) {
+                            cursor = (i + 1) % n
+                            break
                         }
-                        taps += due.size
-                        if (taps >= maxTaps) break
+                        if (stats.attempts + batch.size >= max) break
                     }
-
-                    val wait = next.min() - SystemClock.uptimeMillis()
-                    if (wait > 0) delay(wait)
+                    ready = now + if (profile.sequential && profile.sameInterval)
+                        intervals[0] else Profile.MIN_INTERVAL_MS
+                    val result = CompletableDeferred<Boolean>()
+                    val accepted = try {
+                        dispatcher.tap(batch, duration) { result.complete(it) }
+                    } catch (_: IllegalArgumentException) {
+                        false
+                    } catch (_: SecurityException) {
+                        false
+                    } catch (_: IllegalStateException) {
+                        ensureActive()
+                        false
+                    }
+                    ensureActive()
+                    stats = stats.copy(attempts = stats.attempts + batch.size)
+                    if (!accepted) {
+                        stats = stats.copy(rejected = stats.rejected + 1)
+                        current.value = stats
+                        break
+                    }
+                    stats = stats.copy(sent = stats.sent + 1)
+                    current.value = stats
+                    val ok = withTimeoutOrNull(duration + 2000) { result.await() } ?: break
+                    stats = if (ok) stats.copy(completed = stats.completed + 1,
+                        taps = stats.taps + batch.size)
+                    else stats.copy(cancelled = stats.cancelled + 1)
+                    current.value = stats
+                    if (!ok) break
                 }
             } finally {
-                // Solo limpia el estado si nadie inició otra secuencia mientras tanto.
-                if (gen == generation) _state.value = State()
+                if (isActive) current.value = stats.copy(phase = Phase.IDLE, countdown = 0)
             }
         }
     }
 
     fun stop() {
-        generation++
         job?.cancel()
         job = null
-        _state.value = State()
+        current.value = current.value.copy(phase = Phase.IDLE, countdown = 0)
     }
 }

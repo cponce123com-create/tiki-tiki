@@ -75,6 +75,7 @@ fun EditorScreen(
 
     var name by rememberSaveable { mutableStateOf(base.name) }
     var count by rememberSaveable { mutableIntStateOf(base.points.size.coerceIn(1, Profile.MAX_POINTS)) }
+    var sequential by rememberSaveable { mutableStateOf(base.sequential) }
     var sameInterval by rememberSaveable { mutableStateOf(base.sameInterval) }
     var intervalText by rememberSaveable { mutableStateOf(base.intervalMs.toString()) }
     val perPoint = remember {
@@ -100,6 +101,7 @@ fun EditorScreen(
         return base.copy(
             name = name.trim().ifEmpty { "Perfil ${count} puntos" },
             points = points,
+            sequential = sequential,
             sameInterval = sameInterval,
             intervalMs = intervalMs,
             tapDurationMs = duration,
@@ -182,7 +184,13 @@ fun EditorScreen(
             }
 
             // ── Velocidad ──
-            Section("Velocidad", Profile.tapsPerSecond(intervalMs) + " por punto") {
+            Section("Modo de toque", "Secuencial alterna los puntos. Simultáneo agrupa los que coinciden.") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (sequential) "Secuencial" else "Simultáneo", Modifier.weight(1f))
+                    Switch(checked = sequential, onCheckedChange = { sequential = it })
+                }
+            }
+            Section("Velocidad", if (sequential) "Intervalo mínimo entre gestos. Con tiempos individuales se espera el intervalo de cada punto tras usarlo." else "Intervalo por punto") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SPEED_PRESETS.forEach { (label, ms) ->
                         FilterChip(
@@ -240,7 +248,7 @@ fun EditorScreen(
             Section("¿Cuándo detener?", "Siempre puedes parar con ■ o con Bajar volumen.") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(stopMode == StopMode.NEVER, { stopMode = StopMode.NEVER }, { Text("Yo lo detengo") })
-                    FilterChip(stopMode == StopMode.AFTER_TAPS, { stopMode = StopMode.AFTER_TAPS }, { Text("Tras N toques") })
+                    FilterChip(stopMode == StopMode.AFTER_TAPS, { stopMode = StopMode.AFTER_TAPS }, { Text("Tras N intentos") })
                     FilterChip(stopMode == StopMode.AFTER_MINUTES, { stopMode = StopMode.AFTER_MINUTES }, { Text("Tras X minutos") })
                 }
                 if (stopMode != StopMode.NEVER) {
@@ -248,7 +256,7 @@ fun EditorScreen(
                     OutlinedTextField(
                         value = stopText,
                         onValueChange = { v -> stopText = v.filter { it.isDigit() }.take(7) },
-                        label = { Text(if (stopMode == StopMode.AFTER_TAPS) "Número de toques (total)" else "Minutos") },
+                        label = { Text(if (stopMode == StopMode.AFTER_TAPS) "Contactos intentados (total)" else "Minutos") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),

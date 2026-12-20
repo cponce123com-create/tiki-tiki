@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicLong
 import pe.tikitiki.app.data.Profile
 import pe.tikitiki.app.data.StopMode
 
@@ -29,20 +30,29 @@ object ClickEngine {
     data class State(
         val phase: Phase = Phase.IDLE,
         val countdown: Int = 0,
+        /** Toques que Android confirmó como completados. */
         val taps: Long = 0,
+        /** Toques que Android canceló o rechazó. */
+        val failed: Long = 0,
         val profileId: String? = null,
     ) {
         val isActive get() = phase != Phase.IDLE
     }
 
-    /** Envía un gesto con varios toques simultáneos. Lo implementa el servicio de accesibilidad. */
+    /**
+     * Envía un gesto con varios toques simultáneos. Lo implementa el servicio de accesibilidad.
+     * [onResult] se llama con (puntos, completado) cuando Android termina o cancela el gesto.
+     */
     fun interface TapDispatcher {
-        fun tap(points: List<Point>, durationMs: Long)
+        fun tap(points: List<Point>, durationMs: Long, onResult: (Int, Boolean) -> Unit)
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null
     @Volatile private var generation = 0
+
+    private val completed = AtomicLong()
+    private val failed = AtomicLong()
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
@@ -59,10 +69,12 @@ object ClickEngine {
         job = scope.launch {
             try {
                 for (s in profile.startDelaySec downTo 1) {
-                    _state.value = State(Phase.COUNTDOWN, s, 0, profile.id)
+                    _state.value = State(Phase.COUNTDOWN, s, 0, 0, profile.id)
                     delay(1000)
                 }
-                _state.value = State(Phase.RUNNING, 0, 0, profile.id)
+                completed.set(0)
+                failed.set(0)
+                _state.value = State(Phase.RUNNING, 0, 0, 0, profile.id)
 
                 val start = SystemClock.uptimeMillis()
                 val next = LongArray(n) { start }
@@ -87,9 +99,12 @@ object ClickEngine {
                         }
                     }
                     if (due.isNotEmpty()) {
-                        dispatcher.tap(due, duration)
+                        dispatcher.tap(due, duration) { count, ok ->
+                            if (gen != generation || _state.value.phase != Phase.RUNNING) return@tap
+                            if (ok) completed.addAndGet(count.toLong()) else failed.addAndGet(count.toLong())
+                            _state.value = State(Phase.RUNNING, 0, completed.get(), failed.get(), profile.id)
+                        }
                         taps += due.size
-                        _state.value = State(Phase.RUNNING, 0, taps, profile.id)
                         if (taps >= maxTaps) break
                     }
 

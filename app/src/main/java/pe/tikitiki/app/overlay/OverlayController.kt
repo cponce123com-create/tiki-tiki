@@ -164,7 +164,9 @@ class OverlayController(
 
         statusTxt?.text = when (state.phase) {
             ClickEngine.Phase.COUNTDOWN -> "Empieza en ${state.countdown}…"
-            ClickEngine.Phase.RUNNING -> "${state.taps} toques\nBaja volumen = parar"
+            ClickEngine.Phase.RUNNING ->
+                if (state.failed > 0) "${state.taps} toques\n${state.failed} fallidos"
+                else "${state.taps} toques\nBaja volumen = parar"
             ClickEngine.Phase.IDLE ->
                 if (lastTaps > 0) "Listo: $lastTaps toques" else "${targets.size} punto(s)\nArrástralos"
         }
@@ -175,8 +177,10 @@ class OverlayController(
             it?.alpha = if (editable) 1f else 0.35f
         }
 
+        // Mientras corre, los puntos se ESCONDEN: si quedan visibles encima del punto de toque,
+        // Android marca el toque como "tapado por otra ventana" y muchas apps lo descartan.
         targets.forEach { (v, p) ->
-            v.alpha = if (running) 0.55f else 1f
+            v.visibility = if (running) View.GONE else View.VISIBLE
             val newFlags = if (running) p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             else p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
             if (newFlags != p.flags) {

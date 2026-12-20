@@ -80,15 +80,20 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
         return true
     }
 
-    override fun tap(points: List<Point>, durationMs: Long) {
+    override fun tap(points: List<Point>, durationMs: Long, onResult: (Int, Boolean) -> Unit) {
         main.post {
-            val max = GestureDescription.getMaxStrokeCount()
+            val use = points.take(GestureDescription.getMaxStrokeCount())
             val builder = GestureDescription.Builder()
-            points.take(max).forEach { p ->
+            use.forEach { p ->
                 val path = Path().apply { moveTo(p.x.toFloat(), p.y.toFloat()) }
                 builder.addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
             }
-            runCatching { dispatchGesture(builder.build(), null, null) }
+            val callback = object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) = onResult(use.size, true)
+                override fun onCancelled(gestureDescription: GestureDescription?) = onResult(use.size, false)
+            }
+            val accepted = runCatching { dispatchGesture(builder.build(), callback, null) }.getOrDefault(false)
+            if (!accepted) onResult(use.size, false)
         }
     }
 

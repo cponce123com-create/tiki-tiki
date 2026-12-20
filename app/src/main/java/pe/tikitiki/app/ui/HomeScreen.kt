@@ -28,7 +28,8 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.TouchApp
-import androidx.compose.material.icons.filled.VolumeDown
+import androidx.compose.material.icons.automirrored.filled.VolumeDown
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -73,6 +74,7 @@ fun HomeScreen(
     onDuplicate: (Profile) -> Unit,
     onDelete: (Profile) -> Unit,
     onStart: (Profile) -> Unit,
+    onTest: () -> Unit,
 ) {
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var toDelete by remember { mutableStateOf<Profile?>(null) }
@@ -127,6 +129,7 @@ fun HomeScreen(
                         onDelete = { toDelete = p },
                     )
                 }
+                item { TestCard(onTest) }
                 item { TipCard() }
             }
         }
@@ -304,6 +307,29 @@ private fun stopSummary(p: Profile) = when (p.stopMode) {
     StopMode.AFTER_MINUTES -> "${p.stopValue} min"
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TestCard(onTest: () -> Unit) {
+    Card(
+        onClick = onTest,
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Science, null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Zona de prueba", fontWeight = FontWeight.Bold)
+                Text(
+                    "Comprueba que los toques llegan antes de usarlo en otra app.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun TipCard() {
     Card(
@@ -312,7 +338,7 @@ private fun TipCard() {
         modifier = Modifier.padding(top = 4.dp),
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.VolumeDown, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            Icon(Icons.AutoMirrored.Filled.VolumeDown, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
             Spacer(Modifier.width(12.dp))
             Text(
                 "Consejo: presiona Bajar volumen para detener los toques al instante.",

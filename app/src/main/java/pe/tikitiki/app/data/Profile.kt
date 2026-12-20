@@ -21,7 +21,7 @@ data class Profile(
     /** true = todos los puntos usan [intervalMs]; false = cada punto usa su propio intervalo. */
     val sameInterval: Boolean = true,
     val intervalMs: Long = DEFAULT_INTERVAL_MS,
-    val tapDurationMs: Long = 10,
+    val tapDurationMs: Long = 50,
     val stopMode: StopMode = StopMode.NEVER,
     /** Número de toques o de minutos, según [stopMode]. */
     val stopValue: Int = 100,
@@ -72,7 +72,7 @@ data class Profile(
                 points = pts,
                 sameInterval = o.optBoolean("sameInterval", true),
                 intervalMs = o.optLong("intervalMs", DEFAULT_INTERVAL_MS),
-                tapDurationMs = o.optLong("tapDurationMs", 10),
+                tapDurationMs = o.optLong("tapDurationMs", 50),
                 stopMode = runCatching { StopMode.valueOf(o.optString("stopMode")) }
                     .getOrDefault(StopMode.NEVER),
                 stopValue = o.optInt("stopValue", 100),

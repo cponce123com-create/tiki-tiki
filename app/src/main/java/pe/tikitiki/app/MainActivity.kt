@@ -17,6 +17,7 @@ import pe.tikitiki.app.accessibility.ClickAccessibilityService
 import pe.tikitiki.app.data.ProfileStore
 import pe.tikitiki.app.ui.EditorScreen
 import pe.tikitiki.app.ui.HomeScreen
+import pe.tikitiki.app.ui.TestScreen
 import pe.tikitiki.app.ui.theme.TikiTikiTheme
 
 class MainActivity : ComponentActivity() {
@@ -40,8 +41,12 @@ class MainActivity : ComponentActivity() {
 
                 // null = pantalla principal; "" = perfil nuevo; id = editar perfil existente.
                 var editing by rememberSaveable { mutableStateOf<String?>(null) }
+                var testing by rememberSaveable { mutableStateOf(false) }
 
-                if (editing != null) {
+                if (testing) {
+                    BackHandler { testing = false }
+                    TestScreen(onBack = { testing = false })
+                } else if (editing != null) {
                     BackHandler { editing = null }
                     EditorScreen(
                         initial = editing?.takeIf { it.isNotEmpty() }?.let { ProfileStore.get(it) },
@@ -61,6 +66,7 @@ class MainActivity : ComponentActivity() {
                         onDuplicate = { ProfileStore.duplicate(it.id) },
                         onDelete = { ProfileStore.delete(it.id) },
                         onStart = { profile -> startProfile(profile.id) },
+                        onTest = { testing = true },
                     )
                 }
             }

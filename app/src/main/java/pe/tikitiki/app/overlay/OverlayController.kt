@@ -31,7 +31,7 @@ import kotlin.math.roundToInt
  *
  * Panel:  [⠿ mover] [▶/■] [estado] [+] [−] [✕]
  * Puntos: círculos numerados que se arrastran con el dedo. Mientras corre la secuencia
- *         se vuelven semitransparentes y "atravesables", para que el toque llegue a la app de abajo.
+ *         se retiran y se vuelven a colocar al pausar o finalizar.
  */
 @SuppressLint("ClickableViewAccessibility", "SetTextI18n")
 class OverlayController(
@@ -88,6 +88,7 @@ class OverlayController(
         scope = null
         targets.forEach { (v, _) -> runCatching { wm.removeView(v) } }
         targets.clear()
+        detached = false
         panel?.let { runCatching { wm.removeView(it) } }
         fold = null
         previousPhase = ClickEngine.Phase.IDLE
@@ -232,6 +233,7 @@ class OverlayController(
         removeBtn = remove
     }
 
+    private var detached = false
     private var lastRender = 0L
 
     private fun render(state: ClickEngine.State) {
@@ -246,7 +248,9 @@ class OverlayController(
             previousPhase = state.phase
         }
         val bubble = (panel as? LinearLayout)?.getChildAt(2) as? TextView
-        bubble?.text = if (running) "Ⅱ" else "▶"
+        bubble?.text = if (state.phase == ClickEngine.Phase.RUNNING)
+            "Ⅱ\n${state.attempts}" else if (running) "${state.countdown}" else "▶"
+        bubble?.textSize = if (running) 11f else 15f
         bubble?.contentDescription = if (running) "Pausar y mostrar controles" else "Mostrar controles"
 
         playBtn?.text = if (state.phase == ClickEngine.Phase.RUNNING) "Ⅱ" else if (running) "■" else "▶"
@@ -270,26 +274,30 @@ class OverlayController(
             it?.alpha = if (editable) 1f else 0.35f
         }
 
-        // Mientras corre, los puntos se ESCONDEN: si quedan visibles encima del punto de toque,
-        // Android marca el toque como "tapado por otra ventana" y muchas apps lo descartan.
-        targets.forEach { (v, p) ->
-            v.visibility = if (running) View.GONE else if (editor != null) View.INVISIBLE else View.VISIBLE
-            val newFlags = if (running) p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-            else p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-            if (newFlags != p.flags) {
-                p.flags = newFlags
-                runCatching { wm.updateViewLayout(v, p) }
-            }
+        // Retirar las ventanas completas. Conservar sus parámetros para pausa y parada.
+        if (running && !detached) {
+            targets.forEach { (v, _) -> if (v.isAttachedToWindow) wm.removeViewImmediate(v) }
+            detached = true
+        } else if (!running && detached) {
+            targets.forEach { (v, params) -> if (!v.isAttachedToWindow) wm.addView(v, params) }
+            detached = false
+        }
+        if (!running) targets.forEach { (v, _) ->
+            v.visibility = if (editor != null) View.INVISIBLE else View.VISIBLE
         }
     }
 
-    private fun togglePlay() {
+    internal fun togglePlay() {
         if (ClickEngine.state.value.phase == ClickEngine.Phase.RUNNING) return ClickEngine.pause()
         if (ClickEngine.state.value.isActive) {
             ClickEngine.stop()
             return
         }
         val id = profileId ?: return
+        if (targets.any { !it.first.isLaidOut || !it.first.isAttachedToWindow }) {
+            notifyUser("Espera a que aparezcan los puntos")
+            return
+        }
         savePositions()
         val profile = ProfileStore.get(id) ?: return
         val points = currentCenters()
@@ -310,16 +318,32 @@ class OverlayController(
         } else {
             // Tras plegarse o moverse, el panel puede ocupar un punto que antes estaba libre.
             val location = IntArray(2)
-            ClickEngine.start(profile, points, ClickEngine.TapDispatcher { batch, ms, done ->
+            ClickEngine.start(profile, points, object : ClickEngine.TapDispatcher {
+                override suspend fun prepare(): Boolean {
+                    var stable = 0
+                    while (stable < 2) {
+                        val view = panel ?: return false
+                        if (!view.isAttachedToWindow) return false
+                        kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
+                            view.postOnAnimation { if (continuation.isActive) continuation.resumeWith(Result.success(Unit)) }
+                        }
+                        stable = if (detached && targets.none { it.first.isAttachedToWindow } &&
+                            view.isLaidOut && !view.isLayoutRequested) stable + 1 else 0
+                    }
+                    return true
+                }
+
+                override fun tap(batch: List<Point>, ms: Long, done: (Boolean) -> Unit): Boolean {
                 val view = panel
                 view?.getLocationOnScreen(location)
-                if (view == null || batch.any {
+                return if (view == null || batch.any {
                     it.x in location[0] until location[0] + view.width &&
                     it.y in location[1] until location[1] + view.height
                 }) {
                     ClickEngine.stop(ClickEngine.Reason.BLOCKED)
                     false
                 } else dispatcher.tap(batch, ms, done)
+                }
             })
         }
     }
@@ -437,6 +461,7 @@ class OverlayController(
     }
 
     private fun savePositions() {
+        if (detached) return
         val id = profileId ?: return
         if (targets.isEmpty() || targets.any { it.first.width == 0 }) return
         val centers = currentCenters().map { it.x to it.y }

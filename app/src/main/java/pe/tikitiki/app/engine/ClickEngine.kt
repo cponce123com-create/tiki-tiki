@@ -17,7 +17,7 @@ object ClickEngine {
         TIME("Tiempo agotado"), USER_PAUSE("Pausa manual"), CHECKPOINT("Pausa programada"),
         WINDOW("Cambio de app"), SCREEN("Pantalla apagada"), INTERRUPTED("Interrupción"),
         ROTATION("Cambio de pantalla"), CANCELLED("Android canceló"),
-        REJECTED("Android rechazó"), TIMEOUT("Sin respuesta"), BLOCKED("Panel sobre punto")
+        REJECTED("Android rechazó"), TIMEOUT("Sin respuesta"), BLOCKED("Panel sobre punto"), NOT_READY("Panel sin preparar")
     }
 
     data class State(
@@ -48,6 +48,7 @@ object ClickEngine {
     }
 
     fun interface TapDispatcher {
+        suspend fun prepare(): Boolean = true
         fun tap(points: List<Point>, durationMs: Long, onResult: (Boolean) -> Unit): Boolean
     }
 
@@ -101,7 +102,10 @@ object ClickEngine {
                 }
                 stats = stats.copy(phase = Phase.RUNNING, countdown = 0)
                 current.value = stats
-                delay(50) // Dejar que el panel oculte los marcadores.
+                if (withTimeoutOrNull(1500) { dispatcher.prepare() } != true) {
+                    reason = Reason.NOT_READY
+                    return@launch
+                }
                 val start = clock()
                 val next = LongArray(n) { start }
                 val limit = profile.stopValue.coerceAtLeast(1).toLong()
@@ -124,7 +128,10 @@ object ClickEngine {
                         wakePause = CompletableDeferred()
                         if (deadline != Long.MAX_VALUE) deadline += clock() - now
                         current.value = stats
-                        delay(50)
+                        if (withTimeoutOrNull(1500) { dispatcher.prepare() } != true) {
+                            reason = Reason.NOT_READY
+                            break
+                        }
                         continue
                     }
                     val wake = maxOf(ready, next.min()).coerceAtMost(deadline)

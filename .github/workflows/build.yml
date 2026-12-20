@@ -39,6 +39,39 @@ jobs:
           "$signer" verify dist/tiki-tiki.apk
           sha256sum dist/tiki-tiki.apk
 
+      - name: Ensayar firma de release con almacén temporal
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          export PASS=$(openssl rand -hex 24)
+          export ALIAS=tiki
+          python3 - "$tmp" <<'PY'
+          from scripts import configurar_firma as f
+          from unittest.mock import patch
+          import os, sys
+          with patch.object(f.getpass, "getpass", return_value=os.environ["PASS"]):
+              path = f.Path(sys.argv[1])/"test.p12"
+              f.setup(path,"tiki",True,True)
+              f.setup(path,"tiki",False,True)
+          PY
+          export KEY=$(base64 -w0 "$tmp/test.p12")
+          export CERT=$(keytool -exportcert -keystore "$tmp/test.p12" -alias tiki -storepass:env PASS | sha256sum | cut -d' ' -f1)
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          bash scripts/firmar.sh "$apk" "$tmp/primero.apk"
+          bash scripts/firmar.sh "$apk" "$tmp/segundo.apk"
+          if CERT=incorrecto bash scripts/firmar.sh "$apk" "$tmp/error.apk"; then exit 1; fi
+          test ! -e "$tmp/error.apk"
+
+      - name: Conservar compilación sin firmar para main
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-sin-firma
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          retention-days: 1
+          if-no-files-found: error
+
       - name: Guardar APK como artefacto
         uses: actions/upload-artifact@v4
         with:
@@ -71,11 +104,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - name: Compilar sin clave
+      - uses: actions/download-artifact@v4
         if: steps.config.outputs.ready == 'yes'
-        run: |
-          chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease
+        with:
+          name: release-sin-firma
+          path: unsigned
       - name: Firmar y verificar certificado
         if: steps.config.outputs.ready == 'yes'
         env:
@@ -84,18 +117,10 @@ jobs:
           ALIAS: ${{ secrets.TIKI_KEY_ALIAS }}
           CERT: ${{ vars.TIKI_CERT_SHA256 }}
         run: |
-          set -euo pipefail
-          umask 077
-          ks=$(mktemp)
-          trap 'rm -f "$ks"' EXIT
-          printf %s "$KEY" | base64 -d > "$ks"
-          unset KEY
-          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
-          "$signer" sign --ks "$ks" --ks-key-alias "$ALIAS" --ks-pass env:PASS --key-pass env:PASS --out tiki-tiki.apk app/build/outputs/apk/release/app-release-unsigned.apk
-          digest=$("$signer" verify --print-certs tiki-tiki.apk | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}')
-          test -n "$digest" && test "$digest" = "$CERT" || exit 1
+          bash scripts/firmar.sh unsigned/app-release-unsigned.apk tiki-tiki.apk
+          sha256sum tiki-tiki.apk > tiki-tiki.apk.sha256
       - name: Publicar una versión identificada por commit
         if: steps.config.outputs.ready == 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "build-${GITHUB_SHA::12}" tiki-tiki.apk --target "$GITHUB_SHA" --title "Tiki-Tiki · ${GITHUB_SHA::7}" --notes "Código fuente y licencia GPL-3.0-only en el commit $GITHUB_SHA."
+        run: gh release create "build-${GITHUB_SHA::12}" tiki-tiki.apk tiki-tiki.apk.sha256 --target "$GITHUB_SHA" --title "Tiki-Tiki · ${GITHUB_SHA::7}" --notes "Código fuente y licencia GPL-3.0-only en el commit $GITHUB_SHA."

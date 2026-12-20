@@ -12,6 +12,16 @@ En Inicio puedes elegir una plantilla, editarla y guardarla. Copias exporta los 
 
 Ejecuta `./gradlew test assembleDebug assembleRelease`. Las pruebas de interfaz usan Robolectric. El APK debug de Actions es temporal y puede cambiar de firma. La compilación release queda sin firmar hasta el paso protegido de firma. No publiques claves en Git ni las envíes por chat.
 
+### Asistente de configuración
+
+En una computadora privada con Python 3, JDK 17 y GitHub CLI autenticado como administrador del repositorio, abre la raíz de este proyecto. Para la primera publicación sin clave previa ejecuta `python3 scripts/configurar_firma.py --crear`. En Windows puedes sustituir python3 por py. El asistente crea la clave en tu carpeta personal, fuera del repositorio. Antes de confirmar, guarda una copia privada del archivo y conserva la contraseña por separado. No compartas ninguno por chat. La configuración de GitHub se realiza tras escribir CONFIGURAR. La configuración por sí sola no publica un APK.
+
+Si ya dispones de una clave dedicada con la misma contraseña para el almacén y la clave, utiliza `python3 scripts/configurar_firma.py --archivo /ruta/firma.p12 --alias tiki` sin --crear. Para validar localmente sin enviar nada añade --local. El asistente se niega a sustituir un almacén ya configurado. No uses un almacén con claves de otras aplicaciones.
+
+Cada PR prueba la firma dos veces con un certificado desechable y comprueba el rechazo de una huella distinta. En main se firma el mismo archivo release compilado junto con las pruebas y se publica su suma SHA-256. Conserva la misma clave y aumenta versionCode en cada actualización de Android.
+
+### Configuración manual
+
 Para activar la firma permanente en main, usa una clave privada de publicación propia con contraseña común de almacén y clave. Si ya publicaste una versión estable, conserva su clave. Para una primera publicación puedes crear un PKCS12 fuera del repositorio con `keytool -genkeypair -keystore tiki.p12 -storetype PKCS12 -alias tiki -keyalg RSA -keysize 3072 -validity 10000`. Guarda una copia privada de recuperación. Configura en GitHub Actions los secretos TIKI_KEYSTORE_B64 (archivo en base64), TIKI_STORE_PASSWORD y TIKI_KEY_ALIAS. Define la variable TIKI_CERT_SHA256 con la huella SHA-256 del certificado en minúsculas sin separadores. Se obtiene con `keytool -exportcert -alias tiki -keystore tiki.p12 | sha256sum`.
 
 Tras configurar, ejecuta Compilar APK en main. Solo se publica si pasan las pruebas y el certificado coincide. Sin clave se conserva el release anterior. Actualiza desde Releases y comprueba la versión antes de instalar. Las compilaciones estables usan el identificador original y no pueden sustituir un APK 1.x con otra firma sin desinstalarlo. La versión de prueba permanece separada.

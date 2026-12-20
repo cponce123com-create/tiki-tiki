@@ -20,6 +20,11 @@ data class Profile(
     val points: List<TapPoint> = emptyList(),
     /** true = todos los puntos usan [intervalMs]; false = cada punto usa su propio intervalo. */
     val pauseEvery: Int = 0,
+    val markerSize: Int = 36,
+    val opacity: Int = 65,
+    val numbered: Boolean = true,
+    val ring: Boolean = true,
+    val compact: Boolean = true,
     val zone: String = "",
     val sequential: Boolean = true,
     val sameInterval: Boolean = true,
@@ -41,6 +46,11 @@ data class Profile(
         put("id", id)
         put("name", name)
         put("pauseEvery", pauseEvery)
+        put("markerSize", markerSize)
+        put("opacity", opacity)
+        put("numbered", numbered)
+        put("ring", ring)
+        put("compact", compact)
         put("zone", zone)
         put("sequential", sequential)
         put("sameInterval", sameInterval)
@@ -77,6 +87,11 @@ data class Profile(
                 name = o.optString("name", "Mi perfil"),
                 points = pts,
                 pauseEvery = o.optInt("pauseEvery", 0).coerceIn(0, 1000000),
+                markerSize = o.optInt("markerSize", 36).coerceIn(28, 52),
+                opacity = o.optInt("opacity", 65).coerceIn(10, 100),
+                numbered = o.optBoolean("numbered", true),
+                ring = o.optBoolean("ring", true),
+                compact = o.optBoolean("compact", true),
                 zone = o.optString("zone", ""),
                 sequential = o.optBoolean("sequential", false),
                 sameInterval = o.optBoolean("sameInterval", true),

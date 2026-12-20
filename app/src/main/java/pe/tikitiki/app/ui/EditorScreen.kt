@@ -91,17 +91,27 @@ fun EditorScreen(
     var stopText by rememberSaveable { mutableStateOf(base.stopValue.toString()) }
     var delaySec by rememberSaveable { mutableIntStateOf(base.startDelaySec) }
 
+    var markerSize by rememberSaveable { mutableIntStateOf(base.markerSize) }
+    var opacity by rememberSaveable { mutableIntStateOf(base.opacity) }
+    var numbered by rememberSaveable { mutableStateOf(base.numbered) }
+    var ring by rememberSaveable { mutableStateOf(base.ring) }
+    var compact by rememberSaveable { mutableStateOf(base.compact) }
+    var zone by rememberSaveable { mutableStateOf(base.zone) }
+    var centers by rememberSaveable { mutableStateOf(intArrayOf()) }
+    var editingZone by remember { mutableStateOf(false) }
     val intervalMs = parseInterval(intervalText)
 
     fun build(): Profile {
         val points = (0 until count).map { i ->
             val pos = base.points.getOrNull(i)
                 ?: Profile.defaultPoint(i, metrics.widthPixels, metrics.heightPixels, intervalMs)
-            pos.copy(intervalMs = if (sameInterval) intervalMs else parseInterval(perPoint[i]))
+            pos.copy(x = centers.getOrNull(2*i) ?: pos.x, y = centers.getOrNull(2*i+1) ?: pos.y,
+                intervalMs = if (sameInterval) intervalMs else parseInterval(perPoint[i]))
         }
         return base.copy(
             name = name.trim().ifEmpty { "Perfil ${count} puntos" },
-            points = points,
+            points = points, zone = zone, markerSize = markerSize, opacity = opacity,
+            numbered = numbered, ring = ring, compact = compact,
             sequential = sequential,
             sameInterval = sameInterval,
             intervalMs = intervalMs,
@@ -113,6 +123,24 @@ fun EditorScreen(
         )
     }
 
+    if (editingZone) {
+        androidx.activity.compose.BackHandler { editingZone = false }
+        androidx.compose.ui.viewinterop.AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { context ->
+                val initialZone = runCatching { pe.tikitiki.app.overlay.Zone.decode(zone) }
+                    .getOrDefault(pe.tikitiki.app.overlay.Zone())
+                pe.tikitiki.app.overlay.ZoneEditor(context, initialZone,
+                    build().points.map { android.graphics.Point(it.x,it.y) },
+                    { selected, positions ->
+                        zone = selected.encode()
+                        centers = positions.flatMap { listOf(it.x,it.y) }.toIntArray()
+                        editingZone = false
+                    }, { editingZone = false })
+            }
+        )
+        return
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -158,6 +186,44 @@ fun EditorScreen(
             )
 
             // ── Puntos ──
+            Section("Plantillas", "Elige una base y ajusta los valores antes de guardar.") {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Individual", "Multipunto", "Por zona", "Accesible", "Prueba").forEachIndexed { i, label ->
+                        androidx.compose.material3.OutlinedButton(onClick = {
+                            name = label
+                            count = listOf(1,5,3,1,1)[i]
+                            sequential = true
+                            sameInterval = true
+                            duration = 50L
+                            delaySec = 3
+                            intervalText = if (i == 3) "1000" else "500"
+                            stopMode = StopMode.AFTER_TAPS
+                            stopText = if (i == 4) "10" else "50"
+                            pauseText = "0"
+                            markerSize = if (i == 3) 52 else 36
+                            opacity = if (i == 3) 100 else 65
+                            numbered = true
+                            ring = i != 3
+                            compact = i != 3
+                            if (i == 2) editingZone = true
+                        }) { Text(label) }
+                    }
+                }
+            }
+            Section("Zona de toque", if (zone.isEmpty()) "Sin límites dibujados" else "Zona guardada · revisa la distribución") {
+                Button(onClick = { editingZone = true }) { Text("Dibujar o editar zona") }
+            }
+            Section("Marcadores", "Opacidad $opacity % · tamaño $markerSize dp") {
+                androidx.compose.material3.Slider(value = opacity.toFloat(), onValueChange = { opacity = it.toInt() }, valueRange = 10f..100f)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(28,36,52).forEach { size ->
+                        FilterChip(markerSize == size, { markerSize = size }, { Text("$size dp") })
+                    }
+                    FilterChip(ring, { ring = !ring }, { Text("Anillo") })
+                    FilterChip(numbered, { numbered = !numbered }, { Text("Números") })
+                    FilterChip(compact, { compact = !compact }, { Text("Burbuja al iniciar") })
+                }
+            }
             Section("¿Cuántos puntos?", "Luego los colocas arrastrándolos en el panel flotante.") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FilledTonalIconButton(

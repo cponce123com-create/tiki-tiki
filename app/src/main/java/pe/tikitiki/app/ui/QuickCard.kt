@@ -52,7 +52,7 @@ fun QuickCard(saved: Profile?, enabled: Boolean, open: (Profile) -> Unit, permis
             Switch(checked=varied,onCheckedChange={ varied=it },colors=SwitchDefaults.colors(checkedTrackColor=mint,checkedThumbColor=Color(0xFF112B39)))
         }
         if (varied && count>1) Text(chosen.points.map { it.intervalMs }.joinToString(" · ")+" ms",color=mint)
-        Text("Rectángulo central · pausa cada 1 000\nToca un número para ajustar su intervalo.",color=muted,fontSize=13.sp,lineHeight=19.sp)
+        Text("Rectángulo central · sin pausa automática\nToca un número para ajustar su intervalo.",color=muted,fontSize=13.sp,lineHeight=19.sp)
         Button(onClick={
             if (!enabled) permission() else {
                 ProfileStore.save(chosen)

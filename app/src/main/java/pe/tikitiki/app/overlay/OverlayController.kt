@@ -56,6 +56,7 @@ class OverlayController(
 
     private var settings = Profile()
     private var frame: View? = null
+    private var frameParams: WindowManager.LayoutParams? = null
     private var timingBar: LinearLayout? = null
     private var selected = -1
     private var fold: ((Boolean) -> Unit)? = null
@@ -86,6 +87,7 @@ class OverlayController(
                     y = top
                     flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                 }
+                frameParams = params
                 frame = View(context).apply {
                     background = GradientDrawable().apply {
                         cornerRadius = dp(18).toFloat()
@@ -120,8 +122,9 @@ class OverlayController(
         scope?.cancel()
         scope = null
         targets.forEach { (v, _) -> runCatching { wm.removeView(v) } }
-        frame?.let { wm.removeViewImmediate(it) }
+        frame?.takeIf { it.isAttachedToWindow }?.let { wm.removeViewImmediate(it) }
         frame = null
+        frameParams = null
         timingBar = null
         selected = -1
         targets.clear()
@@ -194,9 +197,22 @@ class OverlayController(
                 openGesture(limits)
             }
         }
+        val config = iconButton("⚙", 0xFF1F3D50.toInt(), ACCENT, "Volver a editar el perfil").apply {
+            setOnClickListener {
+                val id = profileId ?: return@setOnClickListener
+                hide()
+                val intent = android.content.Intent(context, pe.tikitiki.app.MainActivity::class.java)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
+                        android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra("editProfile", id)
+                runCatching { context.startActivity(intent) }.onFailure {
+                    notifyUser("Abre Tiki-Tiki y edita el perfil guardado")
+                }
+            }
+        }
         val extras = LinearLayout(context).apply {
             gravity = Gravity.CENTER
-            listOf(zone, gesture, add, remove, close).forEach { addView(it, dp(48), dp(44)) }
+            listOf(config, zone, gesture, add, remove, close).forEach { addView(it, dp(48), dp(44)) }
         }
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -331,9 +347,11 @@ class OverlayController(
 
         // Retirar las ventanas completas. Conservar sus parámetros para pausa y parada.
         if (running && !detached) {
+            frame?.takeIf { it.isAttachedToWindow }?.let { wm.removeViewImmediate(it) }
             targets.forEach { (v, _) -> if (v.isAttachedToWindow) wm.removeViewImmediate(v) }
             detached = true
         } else if (!running && detached) {
+            frame?.let { v -> if (!v.isAttachedToWindow) frameParams?.let { wm.addView(v,it) } }
             targets.forEach { (v, params) -> if (!v.isAttachedToWindow) wm.addView(v, params) }
             detached = false
         }
@@ -382,7 +400,7 @@ class OverlayController(
                         kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
                             view.postOnAnimation { if (continuation.isActive) continuation.resumeWith(Result.success(Unit)) }
                         }
-                        stable = if (detached && targets.none { it.first.isAttachedToWindow } &&
+                        stable = if (detached && frame?.isAttachedToWindow != true && targets.none { it.first.isAttachedToWindow } &&
                             view.isLaidOut && !view.isLayoutRequested) stable + 1 else 0
                     }
                     return true
@@ -425,7 +443,7 @@ class OverlayController(
         val centers = currentCenters()
         val view = ZoneEditor(context, area, centers, { zone, points ->
             if (profile.zone != zone.encode()) {
-                frame?.let { wm.removeViewImmediate(it) }
+                frame?.takeIf { it.isAttachedToWindow }?.let { wm.removeViewImmediate(it) }
                 frame = null
             }
             ProfileStore.get(id)?.let { ProfileStore.save(it.copy(zone = zone.encode())) }

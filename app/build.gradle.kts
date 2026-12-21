@@ -13,8 +13,8 @@ android {
         testInstrumentationRunner = "pe.tikitiki.app.DeliveryProbe"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "2.1.0"
+        versionCode = 10
+        versionName = "2.1.1"
     }
 
     testOptions.unitTests.isIncludeAndroidResources = true

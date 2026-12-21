@@ -25,8 +25,18 @@ class QuickLayoutTest {
     }
     @Test fun presets() {
         assertEquals(listOf(40L,100L,150L),QuickLayout.speeds)
-        assertEquals(20L,p.tapDurationMs)
-        assertEquals(1000,p.pauseEvery)
+        assertEquals(50L,p.tapDurationMs)
+        assertEquals(0,p.pauseEvery)
+    }
+    @Test fun upgradeQuick() {
+        assertEquals(p,QuickLayout.migrate(p.copy(tapDurationMs=20,pauseEvery=1000)))
+    }
+    @Test fun upgradeImported() {
+        assertEquals(p.copy(id="restored"),QuickLayout.migrate(p.copy(id="restored",tapDurationMs=20,pauseEvery=1000)))
+    }
+    @Test fun preservesCustom() {
+        val custom = p.copy(id="advanced",name="Otro",tapDurationMs=20,pauseEvery=1000)
+        assertEquals(custom,QuickLayout.migrate(custom))
     }
     @Test fun perPoint() {
         val changed = QuickLayout.setInterval(p,1,150)

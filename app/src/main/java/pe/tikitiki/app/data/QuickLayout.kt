@@ -21,8 +21,15 @@ object QuickLayout {
             TapPoint(x,y, if (varied) speeds[(speeds.indexOf(speed)+i)%speeds.size] else speed)
         }
         return Profile(id=ID,name="Zona central",points=points,zone=box.encode(),intervalMs=speed,
-            sameInterval=!varied,tapDurationMs=20L,pauseEvery=1000,startDelaySec=1,
+            sameInterval=!varied,tapDurationMs=50L,pauseEvery=0,startDelaySec=1,
             compact=true,opacity=90,markerSize=38)
+    }
+
+    fun migrate(p: Profile): Profile {
+        val oldQuick = p.id == ID || (p.name == "Zona central" && p.markerSize == 38 &&
+            p.opacity == 90 && p.startDelaySec == 1 && p.zone.startsWith("R") && p.intervalMs in speeds)
+        if (!oldQuick || p.pauseEvery != 1000 || p.tapDurationMs != 20L) return p
+        return p.copy(pauseEvery = 0, tapDurationMs = 50L)
     }
 
     fun setInterval(profile: Profile, index: Int, speed: Long): Profile {

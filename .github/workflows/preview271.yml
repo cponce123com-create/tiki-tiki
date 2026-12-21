@@ -1,0 +1,23 @@
+name: Publicar APK de prueba 2.7.1
+on:
+  push:
+    branches: [dist/preview-271]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50817516247
+          name: tiki-tiki-apk
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          echo '5e38709c827107f7780ef5f558b507e8788f6312cce1ab01316155608955eb44  tiki-tiki.apk' | sha256sum -c -
+          mv tiki-tiki.apk Tiki271.apk
+          gh release create v2.7.1-preview Tiki271.apk --repo "$GITHUB_REPOSITORY" --target 469f026a245d30976a46fbdde17dffeecef354e7 --prerelease --title 'Tiki-Tiki 2.7.1 Preview' --notes 'APK de prueba del PR #20. Prueba en Android 14 con 488 de 488 clics recibidos. Acceso directo a TikTok. Pruebas con receptor independiente en emulador. No usar sobre apps financieras. No se ha verificado la compatibilidad con Yape. SHA-256 5e38709c827107f7780ef5f558b507e8788f6312cce1ab01316155608955eb44'

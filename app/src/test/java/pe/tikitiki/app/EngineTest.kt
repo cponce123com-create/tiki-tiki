@@ -283,6 +283,7 @@ class EngineTest {
         }
         scheduler.advanceUntilIdle()
         assertEquals(3,times.size)
+        assertTrue(times[1]-times[0] >= 300L)
         assertTrue(times.zipWithNext().all { (a,b) -> b-a >= 64L })
     }
 }

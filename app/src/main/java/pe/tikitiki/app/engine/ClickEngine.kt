@@ -199,7 +199,13 @@ object ClickEngine {
                     if (!ok) { reason = Reason.CANCELLED; break }
                     // El callback de Android puede preceder al onClick de la ventana receptora.
                     // Evitar que un nuevo DOWN se adelante al procesamiento del UP anterior.
-                    if (profile.sequential) ready = maxOf(ready, clock() + 64L)
+                    if (profile.sequential) {
+                        // El primer clic tras cambiar las ventanas puede quedar en cola
+                        // mientras la aplicación receptora recupera el foco.
+                        val rest = if (stats.completed == 1L && intervals.min() <= 150L)
+                            300L else 64L
+                        ready = maxOf(ready, clock() + rest)
+                    }
                     if (stats.attempts >= max) reason = Reason.LIMIT
                 }
             } finally {

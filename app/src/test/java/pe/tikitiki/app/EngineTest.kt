@@ -275,7 +275,8 @@ class EngineTest {
 
     @Test fun dejaMargenDespuesDeLaConfirmacion() {
         val times = mutableListOf<Long>()
-        start(profile.copy(intervalMs=40L,stopValue=3)) { _,_,done ->
+        start(profile.copy(intervalMs=40L,stopValue=3)) { _,duration,done ->
+            assertEquals(50L,duration)
             times.add(scheduler.currentTime)
             done(true)
             true

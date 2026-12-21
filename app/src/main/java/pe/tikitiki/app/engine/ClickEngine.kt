@@ -91,7 +91,13 @@ object ClickEngine {
         var checkpoint = interval
         val intervals = LongArray(n) { profile.intervalFor(it) }
         var common = profile.sameInterval
-        var duration = profile.tapDurationMs.coerceIn(1, intervals.min() / 2)
+        // En secuencial esperamos la confirmación y el margen antes del siguiente envío.
+        // Un intervalo de 40 ms no debe recortar un contacto de 50 ms a 20 ms.
+        fun contactDuration(): Long {
+            val maximum = if (profile.sequential) maxOf(50L, intervals.min()/2) else intervals.min()/2
+            return profile.tapDurationMs.coerceIn(1,maximum)
+        }
+        var duration = contactDuration()
         var stats = State(Phase.COUNTDOWN, profile.startDelaySec, profile.id, profile.sequential,
             limit = profile.stopValue.takeIf { profile.stopMode == StopMode.AFTER_TAPS })
         current.value = stats
@@ -130,7 +136,7 @@ object ClickEngine {
                         updated.timing?.let { timing ->
                             common = timing.sameInterval
                             for (i in intervals.indices) intervals[i] = timing.intervalFor(i)
-                            duration = profile.tapDurationMs.coerceIn(1,intervals.min()/2)
+                            duration = contactDuration()
                             next.fill(clock())
                             ready = clock()
                         }

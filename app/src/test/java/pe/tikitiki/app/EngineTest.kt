@@ -286,4 +286,25 @@ class EngineTest {
         assertTrue(times[1]-times[0] >= 300L)
         assertTrue(times.zipWithNext().all { (a,b) -> b-a >= 64L })
     }
+
+    @Test fun cambioEnCalienteSinReinicio() {
+        val changed = List(5) { Point() }
+        val seen = mutableListOf<Point>()
+        start(profile.copy(intervalMs=500)) { batch,_,done ->
+            seen.add(batch.single())
+            done(true)
+            true
+        }
+        scheduler.advanceTimeBy(700)
+        val before = state
+        assertEquals(2L,before.attempts)
+        assertFalse(ClickEngine.reposition("otro",changed))
+        assertFalse(ClickEngine.reposition(profile.id,changed.take(1)))
+        assertTrue(ClickEngine.reposition(profile.id,changed))
+        assertEquals(before,state)
+        scheduler.advanceUntilIdle()
+        assertSame(changed[2],seen[2])
+        assertEquals(7L,state.completed)
+        assertFalse(ClickEngine.reposition(profile.id,points))
+    }
 }

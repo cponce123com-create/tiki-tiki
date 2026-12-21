@@ -55,6 +55,15 @@ object ClickEngine {
     private var wakePause = CompletableDeferred<Unit>()
     private data class Resume(val points: List<Point>, val timing: Profile?)
     private var resumeGate: CompletableDeferred<Resume>? = null
+    // Solo Main. El envío en curso conserva su lote y el siguiente usa el cambio completo.
+    private var pendingPoints: List<Point>? = null
+    fun reposition(id: String, positions: List<Point>): Boolean {
+        val s = current.value
+        if (!s.isActive || s.profileId != id || positions.size != count) return false
+        pendingPoints = positions.toList()
+        return true
+    }
+
     private var count = 0
     var onFinished: ((State) -> Unit)? = null
 
@@ -66,6 +75,7 @@ object ClickEngine {
         points.size == count && resumeGate?.complete(Resume(points.toList(),timing)) == true
 
     private fun finish(reason: Reason) {
+        pendingPoints = null
         resumeGate = null
         val last = current.value
         if (last.phase == Phase.IDLE) return
@@ -132,6 +142,7 @@ object ClickEngine {
                         resumeGate = gate
                         current.value = stats.copy(phase = Phase.PAUSED, reason = if (scheduled) Reason.CHECKPOINT else Reason.USER_PAUSE)
                         val updated = gate.await()
+                        pendingPoints = null
                         activePoints = updated.points
                         updated.timing?.let { timing ->
                             common = timing.sameInterval
@@ -155,6 +166,7 @@ object ClickEngine {
                         withTimeoutOrNull(wake - now) { wakePause.await() }
                         continue
                     }
+                    pendingPoints?.let { activePoints = it; pendingPoints = null }
                     val batch = ArrayList<Point>(n)
                     for (offset in 0 until n) {
                         val i = (cursor + offset) % n

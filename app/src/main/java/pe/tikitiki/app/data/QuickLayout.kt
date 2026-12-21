@@ -10,7 +10,7 @@ object QuickLayout {
     val speeds = listOf(40L,100L,150L)
     fun create(w: Int, h: Int, count: Int, speed: Long, varied: Boolean): Profile {
         require(w >= 100 && h >= 100 && count in 1..Profile.MAX_POINTS && speed in speeds)
-        val box = Shape("R", listOf(XY(w*12/100,h*33/100),XY(w*88/100,h*67/100)))
+        val box = Shape("R", listOf(XY(w*12/100,h*33/100),XY(w-w*12/100,h-h*33/100)))
         val cols = ceil(sqrt(count.toDouble())).toInt()
         val rows = (count+cols-1)/cols
         val points = List(count) { i ->

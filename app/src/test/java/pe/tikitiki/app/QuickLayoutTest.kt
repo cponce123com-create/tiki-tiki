@@ -14,8 +14,11 @@ class QuickLayoutTest {
         assertEquals("R",r.mode)
     }
     @Test fun allCounts() {
-        for ((w,h) in listOf(720 to 1280,1080 to 2400,1920 to 1080)) for (n in 1..10) {
+        for ((w,h) in listOf(693 to 1541,720 to 1280,1080 to 2400,1920 to 1080)) for (n in 1..10) {
             val item = QuickLayout.create(w,h,n,40L,false)
+            val area = Zone.decode(item.zone).area!!
+            assertEquals(w,area.a.x + area.b.x)
+            assertEquals(h,area.a.y + area.b.y)
             assertEquals(n,item.points.distinct().size)
             assertTrue(item.points.all { Zone.decode(item.zone).allows(XY(it.x,it.y)) })
         }

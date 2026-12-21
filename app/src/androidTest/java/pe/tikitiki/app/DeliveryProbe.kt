@@ -20,7 +20,7 @@ class DeliveryProbe : Instrumentation() {
                 if (ClickAccessibilityService.instance == null) SystemClock.sleep(100)
             }
             val service = checkNotNull(ClickAccessibilityService.instance) { "Servicio desconectado" }
-            for (speed in listOf(40L,100L,150L)) {
+            for (speed in listOf(40L,100L,150L,40L,100L,150L)) {
                 val profile = QuickLayout.create(720,1280,6,speed,false).copy(
                     stopMode=StopMode.AFTER_TAPS,stopValue=12)
                 lateinit var overlay: OverlayController
@@ -31,7 +31,7 @@ class DeliveryProbe : Instrumentation() {
                 }
                 SystemClock.sleep(1200)
                 runOnMainSync { overlay.togglePlay() }
-                SystemClock.sleep(6000)
+                SystemClock.sleep(5000)
                 val state = ClickEngine.state.value
                 runOnMainSync { overlay.hide() }
                 check(state.taps == 12L && state.reason == ClickEngine.Reason.LIMIT) { state.report() }

@@ -38,7 +38,7 @@ fun QuickCard(saved: Profile?, enabled: Boolean, open: (Profile) -> Unit, permis
             Text(count.toString(),color=Color.White,fontSize=24.sp,fontWeight=FontWeight.Bold)
             IconButton(onClick={ count++ },enabled=count<Profile.MAX_POINTS) { Text("+",color=if(count<10) mint else muted,fontSize=24.sp) }
         }
-        Text("Intervalo entre toques",color=muted)
+        Text("Intervalo solicitado",color=muted)
         Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             QuickLayout.speeds.forEach { ms ->
                 Button(onClick={ speed=ms },modifier=Modifier.weight(1f),shape=RoundedCornerShape(14.dp),
@@ -52,7 +52,7 @@ fun QuickCard(saved: Profile?, enabled: Boolean, open: (Profile) -> Unit, permis
             Switch(checked=varied,onCheckedChange={ varied=it },colors=SwitchDefaults.colors(checkedTrackColor=mint,checkedThumbColor=Color(0xFF112B39)))
         }
         if (varied && count>1) Text(chosen.points.map { it.intervalMs }.joinToString(" · ")+" ms",color=mint)
-        Text("Rectángulo central · sin pausa automática\nToca un número para ajustar su intervalo.",color=muted,fontSize=13.sp,lineHeight=19.sp)
+        Text("Margen de 64 ms tras cada gesto · sin pausa automática\nToca un número para ajustar su intervalo.",color=muted,fontSize=13.sp,lineHeight=19.sp)
         Button(onClick={
             if (!enabled) permission() else {
                 ProfileStore.save(chosen)

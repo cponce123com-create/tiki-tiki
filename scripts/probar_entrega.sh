@@ -21,8 +21,8 @@ grep -q DELIVERY_OK probe.log
 python3 - <<'PY'
 lines = open("received.log").read().splitlines()
 received = [line for line in lines if line.startswith("UP ")]
-expected = [f"UP {x} {y}" for y in (531,749) for x in (177,360,542)] * 6
+expected = [f"UP {x} {y}" for y in (531,749) for x in (177,360,542)] * 12
 assert received == expected, received
-assert lines.count("CLICK") == 36, lines
-print("36/36 clics recibidos en la segunda aplicación, en orden y posición correctos")
+assert lines.count("CLICK") == 72, lines
+print("72/72 clics recibidos en la segunda aplicación, en orden y posición correctos")
 PY

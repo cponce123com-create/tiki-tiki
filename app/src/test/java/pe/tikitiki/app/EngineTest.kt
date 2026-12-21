@@ -272,4 +272,16 @@ class EngineTest {
         assertEquals(1002L,state.taps)
         assertEquals(ClickEngine.Reason.LIMIT,state.reason)
     }
+
+    @Test fun dejaMargenDespuesDeLaConfirmacion() {
+        val times = mutableListOf<Long>()
+        start(profile.copy(intervalMs=40L,stopValue=3)) { _,_,done ->
+            times.add(scheduler.currentTime)
+            done(true)
+            true
+        }
+        scheduler.advanceUntilIdle()
+        assertEquals(3,times.size)
+        assertTrue(times.zipWithNext().all { (a,b) -> b-a >= 64L })
+    }
 }

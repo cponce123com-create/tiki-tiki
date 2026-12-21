@@ -191,6 +191,9 @@ object ClickEngine {
                     else stats.copy(cancelled = stats.cancelled + 1)
                     current.value = stats
                     if (!ok) { reason = Reason.CANCELLED; break }
+                    // El callback de Android puede preceder al onClick de la ventana receptora.
+                    // Evitar que un nuevo DOWN se adelante al procesamiento del UP anterior.
+                    if (profile.sequential) ready = maxOf(ready, clock() + 64L)
                     if (stats.attempts >= max) reason = Reason.LIMIT
                 }
             } finally {

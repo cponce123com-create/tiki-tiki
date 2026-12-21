@@ -261,4 +261,15 @@ class EngineTest {
         assertEquals(5L,state.taps)
         assertEquals(150L,times.last()-times[3])
     }
+
+    @Test fun quickContinuesPastOneThousand() {
+        val quick = pe.tikitiki.app.data.QuickLayout.create(720,1280,6,100L,false)
+        ClickEngine.start(quick.copy(stopMode=StopMode.AFTER_TAPS,stopValue=1002),
+            List(6) { Point() }, ClickEngine.TapDispatcher { _, _, done -> done(true); true }) {
+            scheduler.currentTime
+        }
+        scheduler.advanceUntilIdle()
+        assertEquals(1002L,state.taps)
+        assertEquals(ClickEngine.Reason.LIMIT,state.reason)
+    }
 }

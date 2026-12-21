@@ -22,9 +22,23 @@ import pe.tikitiki.app.ui.theme.TikiTikiTheme
 
 class MainActivity : ComponentActivity() {
 
+    private var requested by mutableStateOf<String?>(null)
+
+    private fun receiveEditor(source: android.content.Intent?) {
+        val id = source?.getStringExtra("editProfile") ?: return
+        source.removeExtra("editProfile")
+        if (ProfileStore.get(id) != null) requested = id
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        receiveEditor(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ProfileStore.init(this)
+        receiveEditor(intent)
         enableEdgeToEdge()
 
         setContent {
@@ -43,6 +57,13 @@ class MainActivity : ComponentActivity() {
                 var editing by rememberSaveable { mutableStateOf<String?>(null) }
                 var testing by rememberSaveable { mutableStateOf(false) }
 
+                androidx.compose.runtime.LaunchedEffect(requested) {
+                    requested?.let {
+                        testing = false
+                        editing = it
+                        requested = null
+                    }
+                }
                 if (testing) {
                     BackHandler { testing = false }
                     TestScreen(onBack = { testing = false })

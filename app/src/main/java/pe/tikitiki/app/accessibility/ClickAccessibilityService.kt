@@ -120,7 +120,24 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
     private var foreground: String? = null
     private var destination: String? = null
     private var waitingProfile: String? = null
-    private val expiry = Runnable { if (waitingProfile != null) endSession(ClickEngine.Reason.WINDOW) }
+    internal val awaitingTikTok get() = waitingProfile != null
+    private val expiry = Runnable {
+        if (waitingProfile != null) {
+            clearSession(ClickEngine.Reason.WINDOW)
+            Toast.makeText(this,"No se detectó TikTok. Vuelve a Tiki-Tiki y pulsa Abrir TikTok.",Toast.LENGTH_LONG).show()
+        }
+    }
+    private var showScheduled = false
+    private val showWhenStable = Runnable {
+        showScheduled = false
+        val id = waitingProfile ?: return@Runnable
+        if (foreground != destination || destination == null) return@Runnable
+        val profile = ProfileStore.get(id)
+        waitingProfile = null
+        main.removeCallbacks(expiry)
+        if (profile != null && allowed()) overlay?.show(profile)
+        else clearSession(ClickEngine.Reason.WINDOW)
+    }
     internal val currentPanel get() = overlay?.takeIf { it.isShowing }
     private fun allowed() = instance === this && destination != null &&
         destination == foreground && waitingProfile == null &&
@@ -132,14 +149,16 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
         val next = event.packageName?.toString()
         if (next == packageName && event.className?.toString() != pe.tikitiki.app.MainActivity::class.java.name) return
         foreground = next?.takeIf { it == destination || it == packageName }
-        val waiting = waitingProfile
-        if (waiting != null) {
-            if (next != destination) return
-            main.removeCallbacks(expiry)
-            waitingProfile = null
-            val profile = ProfileStore.get(waiting)
-            if (profile != null && allowed()) overlay?.show(profile)
-            else clearSession(ClickEngine.Reason.WINDOW)
+        if (waitingProfile != null) {
+            // El lanzador y el splash pueden alternarse. No autorizar gestos durante la transición.
+            if (next != destination) {
+                main.removeCallbacks(showWhenStable)
+                showScheduled = false
+            }
+            else if (!showScheduled) {
+                showScheduled = true
+                main.postDelayed(showWhenStable,350)
+            }
         } else if (destination != null && next != destination) {
             endSession(ClickEngine.Reason.WINDOW)
         } else if (destination == null && next != packageName && ClickEngine.state.value.isActive) {
@@ -148,6 +167,8 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
     }
 
     private fun clearSession(reason: ClickEngine.Reason) {
+        main.removeCallbacks(showWhenStable)
+        showScheduled = false
         destination = null
         waitingProfile = null
         main.removeCallbacks(expiry)
@@ -199,17 +220,17 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
     fun canRunLocalCheck() = destination == null && overlay?.isShowing != true && !pending && manual == null &&
         ClickEngine.state.value.phase == ClickEngine.Phase.IDLE
 
-    fun openPanel(profileId: String, target: String): Boolean {
+    fun openPanel(profileId: String) = awaitDestination(profileId,TIKTOK)
+
+    private fun awaitDestination(profileId: String, target: String): Boolean {
         if (instance !== this || target.isBlank() || target == packageName ||
             ProfileStore.get(profileId) == null || overlay == null) return false
         clearSession(ClickEngine.Reason.MANUAL)
         destination = target
         waitingProfile = profileId
-        main.postDelayed(expiry, 15000)
+        main.postDelayed(expiry, 32000)
         return true
     }
-
-    fun cancelLaunch() = endSession(ClickEngine.Reason.WINDOW)
 
     fun localTap(points: List<Point>, durationMs: Long, onResult: (Boolean) -> Unit): Boolean {
         if (instance !== this || destination != null || foreground != packageName) return false
@@ -236,6 +257,7 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
     }
 
     companion object {
+        const val TIKTOK = "com.zhiliaoapp.musically"
         fun autoOff(context: Context) = context.getSharedPreferences("safety",0).getBoolean("autoOff",true)
         fun setAutoOff(context: Context, value: Boolean) =
             context.getSharedPreferences("safety",0).edit().putBoolean("autoOff",value).apply()

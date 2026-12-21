@@ -394,7 +394,7 @@ private fun TipCard() {
             Icon(Icons.Filled.Stop, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
             Spacer(Modifier.width(12.dp))
             Text(
-                "Pulsa ■ para finalizar o apaga la pantalla. No uses la automatización en apps de pagos.",
+                "■ detiene los toques sin cerrar el panel. ▶ inicia otra ronda. ✕ cierra el panel.",
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 style = MaterialTheme.typography.bodyMedium,
             )

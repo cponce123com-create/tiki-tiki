@@ -16,13 +16,13 @@ internal fun SafetyOptions() {
     Card {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Desconectar al finalizar", Modifier.weight(1f))
+                Text("Desconectar al cerrar", Modifier.weight(1f))
                 Switch(checked = enabled, onCheckedChange = {
                     enabled = it
                     ClickAccessibilityService.setAutoOff(context,it)
                 })
             }
-            Text("Al pulsar ■ o ✕, salir de TikTok o apagar la pantalla, se retira el panel. Con esta opción también se desactiva Accesibilidad para Tiki-Tiki. Para volver a usarlo tendrás que activarla en Ajustes.")
+            Text("■ detiene los toques y mantiene el panel y el permiso. Pulsa ▶ para empezar de nuevo. Al pulsar ✕, salir de TikTok o apagar la pantalla, el panel se cierra. Si activas esta opción, también se desactiva Accesibilidad y tendrás que volver a activarla en Ajustes.")
         }
     }
 }

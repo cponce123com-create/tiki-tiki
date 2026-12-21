@@ -97,6 +97,24 @@ class DeliveryProbe : Instrumentation() {
             }
             SystemClock.sleep(900)
             pressPlay(panel)
+            // Detener durante una ronda real y reiniciar desde el mismo panel.
+            val stopAt = SystemClock.uptimeMillis()+8000
+            while (ClickEngine.state.value.completed < 2 && SystemClock.uptimeMillis() < stopAt)
+                SystemClock.sleep(15)
+            runOnMainSync {
+                check(ClickEngine.state.value.completed == 2L)
+                check(checkNotNull(panel.visibleStopButton).performClick())
+            }
+            awaitPhase(ClickEngine.Phase.IDLE)
+            SystemClock.sleep(1200)
+            runOnMainSync {
+                check(ClickEngine.state.value.taps == 2L)
+                check(ClickEngine.state.value.reason == ClickEngine.Reason.MANUAL)
+                check(service.currentPanel === panel && ClickAccessibilityService.instance === service)
+                check(ClickAccessibilityService.isEnabledInSettings(service))
+                check(panel.visiblePlayButton != null)
+            }
+            pressPlay(panel)
             // Pausar entre contactos y conservar el orden que verifica el receptor externo.
             val first = SystemClock.uptimeMillis() + 8000
             while (ClickEngine.state.value.completed < 2 && SystemClock.uptimeMillis() < first)
@@ -160,7 +178,13 @@ class DeliveryProbe : Instrumentation() {
                 check(checkNotNull(panel.visibleStopButton).performClick())
                 check(ClickEngine.state.value.phase == ClickEngine.Phase.IDLE)
                 check(ClickEngine.state.value.attempts == 0L)
-                panel.hide()
+            }
+            SystemClock.sleep(500)
+            runOnMainSync {
+                check(service.currentPanel === panel && ClickAccessibilityService.isEnabledInSettings(service))
+                check(checkNotNull(panel.visibleStopButton).performClick())
+                check(panel.isShowing && ClickAccessibilityService.instance === service)
+                check(checkNotNull(panel.visibleCloseButton).performClick())
             }
             repeat(50) {
                 if (ClickAccessibilityService.isEnabledInSettings(service)) SystemClock.sleep(100)
@@ -168,7 +192,7 @@ class DeliveryProbe : Instrumentation() {
             check(!ClickAccessibilityService.isEnabledInSettings(service))
             check(ClickAccessibilityService.instance == null && !actual.isShowing)
             runOnMainSync { check(!service.tap(listOf(android.graphics.Point(360,462)),50L) {}) }
-            "DELIVERY_OK PANEL_PLAY_PAUSE_RESUME_OK AUTO_OFF_OK"
+            "DELIVERY_OK PANEL_PLAY_PAUSE_RESUME_OK STOP_RESTART_OK AUTO_OFF_OK"
         }.getOrElse { it.stackTraceToString() }
         finish(0,Bundle().apply { putString("stream",result) })
     }

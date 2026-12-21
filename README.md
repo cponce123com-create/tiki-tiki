@@ -82,7 +82,7 @@ Las métricas usan una ventana de hasta 128 intervalos. Durante la ejecución el
 
 ### 2.7.0 · Sesiones por aplicación
 
-Activa el servicio tras leer el aviso, selecciona un perfil y confirma una app para esa sesión. Pulsa ▶ en el destino. El panel se cierra al detectar otra app, apagar la pantalla o pulsar ■ o ✕. Herramientas permite mantener el servicio conectado tras cerrar el panel. Por defecto se desconecta y debes reactivarlo desde Ajustes. La pausa conserva la sesión. Al llegar al límite programado, usa ✕ para cerrar el panel.
+Activa el servicio tras leer el aviso, selecciona un perfil y confirma una app para esa sesión. Pulsa ▶ en el destino. El panel se cierra al detectar otra app, apagar la pantalla o pulsar ✕. Herramientas permite mantener el servicio conectado tras cerrar el panel. Por defecto se desconecta y debes reactivarlo desde Ajustes. La pausa conserva la sesión. Al llegar al límite programado, usa ✕ para cerrar el panel.
 
 No uses Tiki-Tiki en apps financieras. Los eventos de ventana pueden retrasarse o faltar y los gestos ya enviados pueden terminar. La desconexión no garantiza que otra app admita tener instalado un automatizador. No se filtran teclas físicas. La lista de actividades de inicio se consulta localmente para elegir destino y no se guarda. Se desactiva la copia automática de Android. Usa Copias para exportar tus perfiles.
 
@@ -97,3 +97,7 @@ Solo se consulta com.zhiliaoapp.musically. No se genera una lista de aplicacione
 La zona rápida va del 2 al 67 % del ancho y del 33 al 67 % del alto. El tercio derecho queda libre de puntos automáticos. Se reubica la cuadrícula rápida centrada original y se respetan los perfiles manuales y personalizados. Las plantillas y las copias importadas pueden conservar posiciones anteriores. Revisa la zona antes de iniciar si cambia la disposición del LIVE.
 
 En Inicio se puede abrir la ficha del sistema para revisar las restricciones. Android controla la instalación y el acceso a Accesibilidad. El acceso directo no concede permisos ni modifica los ajustes.
+
+### 2.7.3 · Detener y volver a empezar en TikTok
+
+■ detiene la ronda y deja disponibles los puntos y el botón ▶ sin desconectar Accesibilidad. ▶ empieza una ronda nueva desde cero. La pausa conserva el contador y el progreso. ✕ cierra el panel. Herramientas → Desconectar al cerrar controla si se desactiva el servicio al cerrar, salir de TikTok o apagar la pantalla. El botón Desconectar de Inicio apaga el servicio de forma explícita.

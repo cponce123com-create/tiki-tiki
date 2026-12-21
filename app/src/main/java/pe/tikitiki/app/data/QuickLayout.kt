@@ -50,7 +50,7 @@ object QuickLayout {
         if (width !in 100..32768 || height !in 100..32768) return updated
         val old = centered(width,height,6,p.intervalMs,!p.sameInterval,0)
         if (old.zone != p.zone || old.points != p.points) return updated
-        return updated.copy(points = centered(width,height,DEFAULT_COUNT,p.intervalMs,!p.sameInterval).points)
+        return updated.copy(points = centered(width,height,DEFAULT_COUNT,p.intervalMs,!p.sameInterval,1).points)
     }
 
     // Solo sustituir la cuadrícula original. Conservar perfiles editados y sus intervalos.

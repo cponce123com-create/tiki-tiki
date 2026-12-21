@@ -48,10 +48,13 @@ object ClickEngine {
     }
 
     fun interface TapDispatcher {
+        fun rotatesFigures(): Boolean = false
+        fun advanceFigure() {}
         suspend fun prepare(): Boolean = true
         fun tap(points: List<Point>, durationMs: Long, onResult: (Boolean) -> Unit): Boolean
     }
 
+    private const val FIGURE_INTERVAL = 500L
     private var wakePause = CompletableDeferred<Unit>()
     private data class Resume(val points: List<Point>, val timing: Profile?)
     private var resumeGate: CompletableDeferred<Resume>? = null
@@ -166,6 +169,11 @@ object ClickEngine {
                         withTimeoutOrNull(wake - now) { wakePause.await() }
                         continue
                     }
+                    // Solo entre gestos, después de cualquier pausa y antes del siguiente lote.
+                    val rotate = dispatcher.rotatesFigures()
+                    val remaining = FIGURE_INTERVAL - stats.taps % FIGURE_INTERVAL
+                    if (rotate && stats.taps > 0 && remaining == FIGURE_INTERVAL)
+                        dispatcher.advanceFigure()
                     pendingPoints?.let { activePoints = it; pendingPoints = null }
                     val batch = ArrayList<Point>(n)
                     for (offset in 0 until n) {
@@ -177,6 +185,7 @@ object ClickEngine {
                             cursor = (i + 1) % n
                             break
                         }
+                        if (rotate && batch.size.toLong() >= remaining) break
                         if (stats.attempts + batch.size >= minOf(max, checkpoint)) break
                     }
                     ready = now + if (profile.sequential && common)

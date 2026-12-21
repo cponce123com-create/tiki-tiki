@@ -307,4 +307,45 @@ class EngineTest {
         assertEquals(7L,state.completed)
         assertFalse(ClickEngine.reposition(profile.id,points))
     }
+
+    @Test fun rotaAntesDelContacto501Y1001() {
+        for (sequential in listOf(true,false)) {
+            val groups = List(3) { List(6) { Point() } }
+            var index = 0
+            var received = 0
+            val config = profile.copy(sequential = sequential, stopValue = 1500)
+            ClickEngine.start(config, groups.first(), object : ClickEngine.TapDispatcher {
+                override fun rotatesFigures() = true
+                override fun advanceFigure() {
+                    assertEquals(500 * ++index, received)
+                    assertTrue(ClickEngine.reposition(config.id, groups[index]))
+                }
+                override fun tap(points: List<Point>, durationMs: Long, onResult: (Boolean) -> Unit): Boolean {
+                    points.forEach { point ->
+                        assertTrue(groups[received / 500].any { it === point })
+                        received++
+                    }
+                    onResult(true)
+                    return true
+                }
+            }) { scheduler.currentTime }
+            scheduler.advanceUntilIdle()
+            assertEquals(1500L, state.taps)
+            assertEquals(2, index)
+        }
+    }
+
+    @Test fun usaCoordenadasActualizadasAntesDelPrimerContacto() {
+        val updated = points.map { Point() }
+        start(profile.copy(stopValue = 1), object : ClickEngine.TapDispatcher {
+            override suspend fun prepare() = ClickEngine.reposition(profile.id, updated)
+            override fun tap(points: List<Point>, durationMs: Long, onResult: (Boolean) -> Unit): Boolean {
+                assertSame(updated.first(), points.single())
+                onResult(true)
+                return true
+            }
+        })
+        scheduler.advanceUntilIdle()
+        assertEquals(1L, state.taps)
+    }
 }

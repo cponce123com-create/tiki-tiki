@@ -63,3 +63,7 @@ Abre la carpeta en Android Studio y ejecuta, o por consola: `./gradlew assembleD
 ## Aviso
 
 Muchas apps y redes sociales prohíben la interacción automatizada en sus términos de uso y pueden limitar cuentas que la usan. Úsalo bajo tu responsabilidad.
+
+### Rotación de figuras
+
+Con tres o más puntos en una figura dentro de una zona rectangular, el panel alterna figuras cada 500 contactos confirmados por Android. Omite las que se superponen al panel o no caben. Arrastra un punto para pasar a manual y pulsa el botón M para volver a las figuras. El contador de la sesión se conserva.

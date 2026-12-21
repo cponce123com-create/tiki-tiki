@@ -390,7 +390,7 @@ class OverlayController(
         }
         val bubble = (panel as? LinearLayout)?.getChildAt(2) as? TextView
         bubble?.text = if (state.phase == ClickEngine.Phase.RUNNING)
-            "Ⅱ\n${state.attempts}" else if (running) "${state.countdown}" else "▶"
+            "Ⅱ\n${state.taps}" else if (running) "${state.countdown}" else "▶"
         bubble?.textSize = if (running) 11f else 15f
         bubble?.contentDescription = if (running) "Pausar y mostrar controles" else "Mostrar controles"
 
@@ -401,7 +401,7 @@ class OverlayController(
             ClickEngine.Phase.PAUSED -> "${state.reason.label}\n${state.attempts} · ▶ reanudar"
             ClickEngine.Phase.COUNTDOWN -> "Empieza en ${state.countdown}…"
             ClickEngine.Phase.RUNNING ->
-                "Android: ${state.completed}\n${state.attempts}/${state.limit ?: "∞"} intentos"
+                "Toques: ${state.taps}\n${state.attempts}/${state.limit ?: "∞"} intentos"
             ClickEngine.Phase.IDLE -> when {
                 state.profileId != profileId || state.reason == ClickEngine.Reason.NONE ->
                     "${targets.size} puntos\n${settings.stopLabel()}"
@@ -441,9 +441,15 @@ class OverlayController(
             notifyUser("Espera a que aparezcan los puntos")
             return
         }
-        savePositions()
+        // Una figura puede seguir pendiente de layout al pulsar iniciar.
+        // Solo el modo manual depende de las ventanas de los marcadores.
+        val points = if (figure != null && placed.size == targets.size) {
+            placed.map { Point(it.x,it.y) }
+        } else {
+            savePositions()
+            currentCenters()
+        }
         val profile = ProfileStore.get(id) ?: return
-        val points = currentCenters()
         placed = points.map { XY(it.x,it.y) }
         val area = runCatching { Zone.decode(profile.zone) }.getOrNull()
         val bounds = android.graphics.Rect()
@@ -463,6 +469,9 @@ class OverlayController(
             // Tras plegarse o moverse, el panel puede ocupar un punto que antes estaba libre.
             val location = IntArray(2)
             ClickEngine.start(profile, points, object : ClickEngine.TapDispatcher {
+                override fun rotatesFigures() = figure != null && targets.size >= 3
+                override fun advanceFigure() = changeFigure()
+
                 override suspend fun prepare(): Boolean {
                     var stable = 0
                     while (stable < 2) {
@@ -474,8 +483,14 @@ class OverlayController(
                         stable = if (detached && frame?.isAttachedToWindow != true && targets.none { it.first.isAttachedToWindow } &&
                             view.isLaidOut && !view.isLayoutRequested) stable + 1 else 0
                     }
-                    return true
+                    // Dejar que Android retire las superficies de entrada antes del primer DOWN.
+                    kotlinx.coroutines.delay(150)
+                    return detached && viewReady() &&
+                        ClickEngine.reposition(id, placed.map { Point(it.x,it.y) })
                 }
+
+                private fun viewReady() = panel?.isAttachedToWindow == true &&
+                    targets.none { it.first.isAttachedToWindow } && frame?.isAttachedToWindow != true
 
                 override fun tap(batch: List<Point>, ms: Long, done: (Boolean) -> Unit): Boolean {
                 val view = panel

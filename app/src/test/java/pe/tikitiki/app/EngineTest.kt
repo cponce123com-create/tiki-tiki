@@ -131,27 +131,25 @@ class EngineTest {
     @Test fun pausaExactaYReanudaConOtrosCentros() {
         val moved = List(5) { Point() }
         val batches = mutableListOf<List<Point>>()
-        start(profile.copy(sequential = false, pauseEvery = 3)) { pts, _, done ->
+        start(profile.copy(sequential = false)) { pts, _, done ->
             batches.add(pts)
+            if (batches.size == 1) ClickEngine.pause()
             done(true)
             true
         }
         scheduler.advanceUntilIdle()
         assertEquals(ClickEngine.Phase.PAUSED, state.phase)
-        assertEquals(3L, state.taps)
+        assertEquals(5L, state.taps)
         assertFalse(ClickEngine.resume(emptyList()))
         assertTrue(ClickEngine.resume(moved))
         scheduler.advanceUntilIdle()
-        assertEquals(6L, state.taps)
         assertTrue(batches[1].all { p -> moved.any { it === p } })
-        assertTrue(ClickEngine.resume(moved))
-        scheduler.advanceUntilIdle()
         assertEquals(7L, state.taps)
         assertEquals(ClickEngine.Phase.IDLE, state.phase)
     }
 
     @Test fun paradaEnPausaNoReanuda() {
-        start(profile.copy(pauseEvery = 1)) { _, _, done -> done(true); true }
+        start { _, _, done -> ClickEngine.pause(); done(true); true }
         scheduler.advanceUntilIdle()
         ClickEngine.stop()
         assertFalse(ClickEngine.resume(points))
@@ -169,7 +167,7 @@ class EngineTest {
     }
 
     @Test fun limiteFinalTienePrioridad() {
-        start(profile.copy(pauseEvery = 7)) { _, _, done -> done(true); true }
+        start(profile) { _, _, done -> done(true); true }
         scheduler.advanceUntilIdle()
         assertEquals(ClickEngine.Phase.IDLE, state.phase)
         assertEquals(7L, state.taps)
@@ -183,10 +181,13 @@ class EngineTest {
     }
 
     @Test fun pausa45YFin50() {
-        start(profile.copy(stopValue = 50,pauseEvery = 45)) { _, _, done -> done(true); true }
+        start(profile.copy(stopValue = 50)) { _, _, done ->
+            if (state.taps == 44L) ClickEngine.pause()
+            done(true); true
+        }
         scheduler.advanceUntilIdle()
         assertEquals(45L,state.taps)
-        assertEquals(ClickEngine.Reason.CHECKPOINT,state.reason)
+        assertEquals(ClickEngine.Reason.USER_PAUSE,state.reason)
         assertTrue(ClickEngine.resume(points))
         scheduler.advanceUntilIdle()
         assertEquals(50L,state.attempts)
@@ -234,9 +235,10 @@ class EngineTest {
 
     @Test fun esperaAntesDeReanudar() {
         var preparations = 0
-        start(profile.copy(pauseEvery = 2, stopValue = 3), object : ClickEngine.TapDispatcher {
+        start(profile.copy(stopValue = 3), object : ClickEngine.TapDispatcher {
             override suspend fun prepare() = ++preparations == 1
             override fun tap(points: List<Point>, durationMs: Long, onResult: (Boolean) -> Unit): Boolean {
+                if (state.taps == 1L) ClickEngine.pause()
                 onResult(true)
                 return true
             }
@@ -250,8 +252,9 @@ class EngineTest {
 
     @Test fun cambiaRitmoAlReanudar() {
         val times = mutableListOf<Long>()
-        start(profile.copy(pauseEvery=3,stopValue=5)) { _,_,done ->
+        start(profile.copy(stopValue=5)) { _,_,done ->
             times.add(scheduler.currentTime)
+            if (times.size == 3) ClickEngine.pause()
             done(true)
             true
         }
@@ -284,7 +287,7 @@ class EngineTest {
         scheduler.advanceUntilIdle()
         assertEquals(3,times.size)
         assertTrue(times[1]-times[0] >= 300L)
-        assertTrue(times.zipWithNext().all { (a,b) -> b-a >= 64L })
+        assertTrue(times.zipWithNext().all { (a,b) -> b-a >= Profile.REST_MS })
     }
 
     @Test fun cambioEnCalienteSinReinicio() {
@@ -308,21 +311,21 @@ class EngineTest {
         assertFalse(ClickEngine.reposition(profile.id,points))
     }
 
-    @Test fun rotaAntesDelContacto501Y1001() {
+    @Test fun rotaAntesDelContacto201Y401() {
         for (sequential in listOf(true,false)) {
             val groups = List(3) { List(6) { Point() } }
             var index = 0
             var received = 0
-            val config = profile.copy(sequential = sequential, stopValue = 1500)
+            val config = profile.copy(sequential = sequential, stopValue = 600)
             ClickEngine.start(config, groups.first(), object : ClickEngine.TapDispatcher {
                 override fun rotatesFigures() = true
                 override fun advanceFigure() {
-                    assertEquals(500 * ++index, received)
+                    assertEquals(200 * ++index, received)
                     assertTrue(ClickEngine.reposition(config.id, groups[index]))
                 }
                 override fun tap(points: List<Point>, durationMs: Long, onResult: (Boolean) -> Unit): Boolean {
                     points.forEach { point ->
-                        assertTrue(groups[received / 500].any { it === point })
+                        assertTrue(groups[received / 200].any { it === point })
                         received++
                     }
                     onResult(true)
@@ -330,7 +333,7 @@ class EngineTest {
                 }
             }) { scheduler.currentTime }
             scheduler.advanceUntilIdle()
-            assertEquals(1500L, state.taps)
+            assertEquals(600L, state.taps)
             assertEquals(2, index)
         }
     }
@@ -347,5 +350,81 @@ class EngineTest {
         })
         scheduler.advanceUntilIdle()
         assertEquals(1L, state.taps)
+    }
+
+    @Test fun separaPreparacionYConfirmacion() {
+        start(profile.copy(stopValue=1),object : ClickEngine.TapDispatcher {
+            override suspend fun prepare(): Boolean {
+                assertEquals(ClickEngine.Phase.PREPARING,state.phase)
+                kotlinx.coroutines.delay(175)
+                return true
+            }
+            override fun tap(points: List<Point>, durationMs: Long, onResult: (Boolean)->Unit): Boolean {
+                assertEquals(ClickEngine.Phase.RUNNING,state.phase)
+                onResult(true)
+                return true
+            }
+        })
+        scheduler.advanceUntilIdle()
+        assertEquals(175L,state.firstConfirmationMs!!)
+    }
+    @Test fun estadisticasAcotadas() {
+        val window = pe.tikitiki.app.engine.TimingWindow()
+        repeat(200) { window.add(it*100L) }
+        assertTrue(window.summary().contains("10.00 gestos/s · 128 intervalos"))
+        window.reset()
+        assertEquals("Sin intervalos medidos",window.summary())
+    }
+
+    @Test fun concedeMargenSiLaConfirmacionLlegaTarde() {
+        val times = mutableListOf<Long>()
+        lateinit var confirm: (Boolean) -> Unit
+        start(profile.copy(intervalMs=40L,stopValue=3)) { _,_,done ->
+            times.add(scheduler.currentTime)
+            confirm = done
+            true
+        }
+        scheduler.runCurrent()
+        confirm(true)
+        scheduler.advanceTimeBy(301)
+        scheduler.advanceTimeBy(99)
+        confirm(true)
+        scheduler.advanceTimeBy(147)
+        assertEquals(listOf(0L,300L,546L),times)
+        confirm(true)
+        scheduler.advanceUntilIdle()
+        assertEquals(3L,state.taps)
+    }
+
+    @Test fun progresoDelCiclo() {
+        listOf(0L to 0, 1L to 1, 199L to 199, 200L to 200, 201L to 1, 400L to 200,
+            10000000001L to 1).forEach { (taps,expected) ->
+            assertEquals(expected,ClickEngine.State(taps=taps).cycleProgress)
+        }
+    }
+
+    @Test fun limitaCalculosYReiniciaMuestras() {
+        val window = pe.tikitiki.app.engine.TimingWindow()
+        var summaries = 0
+        repeat(1000) {
+            window.add(40L*it)
+            if (window.due()) {
+                window.summary()
+                summaries++
+            }
+        }
+        assertEquals(20,summaries)
+        window.reset()
+        window.add(50000)
+        assertFalse(window.due())
+        window.add(50250)
+        assertTrue(window.due())
+        assertTrue(window.summary().contains("4.00 gestos/s"))
+    }
+
+    @Test fun cierreIncluyeUltimosIntervalos() {
+        start(profile.copy(stopValue=5)) { _,_,done -> done(true); true }
+        scheduler.advanceUntilIdle()
+        assertTrue(state.timing.contains("4 intervalos"))
     }
 }

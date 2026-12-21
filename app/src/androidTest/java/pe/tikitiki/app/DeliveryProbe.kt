@@ -52,15 +52,50 @@ class DeliveryProbe : Instrumentation() {
             runOnMainSync {
                 val before = ClickEngine.state.value
                 check(before.completed == 6L && before.phase == ClickEngine.Phase.RUNNING)
+                check(panel.visibleStopButton != null)
+                check((panel.visibleCycle ?: 0) in 1..6)
                 val control = checkNotNull(panel.visibleFigureButton)
                 check(control.performClick())
-                check(control.text.toString() == "△") { control.contentDescription.toString() }
+                check(control.text.toString() == "◇") { control.contentDescription.toString() }
                 check(ClickEngine.state.value == before)
             }
             SystemClock.sleep(5000)
             val end = ClickEngine.state.value
             runOnMainSync { panel.hide() }
             check(end.completed == 12L && end.reason == ClickEngine.Reason.LIMIT) { end.report() }
+            val ten = QuickLayout.create(720,1280,QuickLayout.DEFAULT_COUNT,100L,false)
+                .copy(stopMode=StopMode.AFTER_TAPS,stopValue=202)
+            repeat(2) {
+                runOnMainSync {
+                    ProfileStore.save(ten)
+                    panel.show(ten)
+                }
+                SystemClock.sleep(1200)
+                runOnMainSync { panel.togglePlay() }
+                val deadline = SystemClock.uptimeMillis()+65000
+                while (ClickEngine.state.value.isActive && SystemClock.uptimeMillis()<deadline)
+                    SystemClock.sleep(100)
+                SystemClock.sleep(500)
+                val rotated = ClickEngine.state.value
+                runOnMainSync { panel.hide() }
+                check(rotated.taps == 202L && rotated.reason == ClickEngine.Reason.LIMIT) { rotated.report() }
+                check(ProfileStore.get(ten.id) == ten) { "La rotación alteró el perfil original" }
+            }
+            runOnMainSync {
+                val countdown = ten.copy(startDelaySec=10)
+                ProfileStore.save(countdown)
+                panel.show(countdown)
+            }
+            SystemClock.sleep(900)
+            runOnMainSync { panel.togglePlay() }
+            SystemClock.sleep(500)
+            runOnMainSync {
+                check(ClickEngine.state.value.phase == ClickEngine.Phase.COUNTDOWN)
+                check(checkNotNull(panel.visibleStopButton).performClick())
+                check(ClickEngine.state.value.phase == ClickEngine.Phase.IDLE)
+                check(ClickEngine.state.value.attempts == 0L)
+                panel.hide()
+            }
             "DELIVERY_OK"
         }.getOrElse { it.stackTraceToString() }
         finish(0,Bundle().apply { putString("stream",result) })

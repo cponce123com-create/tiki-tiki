@@ -37,6 +37,34 @@ data class Shape(val mode: String, val pts: List<XY>) {
 data class Zone(val area: Shape? = null, val holes: List<Shape> = emptyList()) {
     fun allows(p: XY) = area?.contains(p) != false && holes.none { it.contains(p) }
 
+    fun fits(p: XY, radius: Int): Boolean {
+        if (!allows(p)) return false
+        fun clearance(s: Shape): Double {
+            if (s.mode == "C") return abs(s.a.distance(p) - s.a.distance(s.b))
+            if (s.mode == "R") {
+                val x = p.x.coerceIn(min(s.a.x,s.b.x),max(s.a.x,s.b.x))
+                val y = p.y.coerceIn(min(s.a.y,s.b.y),max(s.a.y,s.b.y))
+                if (x != p.x || y != p.y) return p.distance(XY(x,y))
+                return minOf(abs(x-s.a.x),abs(x-s.b.x),abs(y-s.a.y),abs(y-s.b.y)).toDouble()
+            }
+            return s.pts.indices.minOf { i ->
+                val a = s.pts[i]
+                val b = s.pts[(i+1)%s.pts.size]
+                val dx = (b.x-a.x).toDouble()
+                val dy = (b.y-a.y).toDouble()
+                val t = (((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy).coerceAtLeast(1.0)).coerceIn(0.0,1.0)
+                hypot(p.x-a.x-t*dx,p.y-a.y-t*dy)
+            }
+        }
+        return (area == null || clearance(area) >= radius) && holes.none { clearance(it) <= radius }
+    }
+
+    fun accepts(points: List<XY>, diameter: Int): Boolean =
+        points.isNotEmpty() && points.indices.all { i ->
+            fits(points[i],(diameter+1)/2) &&
+                (0 until i).all { points[it].distance(points[i]) >= diameter+2 }
+        }
+
     fun encode() = (listOf(area?.encode().orEmpty()) + holes.map { it.encode() }).joinToString("|")
 
     companion object {

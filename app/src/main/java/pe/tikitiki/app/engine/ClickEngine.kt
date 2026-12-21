@@ -10,11 +10,11 @@ import pe.tikitiki.app.data.StopMode
 
 /** El servicio y los controles se ejecutan en Main. Solo hay un gesto pendiente. */
 object ClickEngine {
-    enum class Phase { IDLE, COUNTDOWN, RUNNING, PAUSED }
+    enum class Phase { IDLE, COUNTDOWN, PREPARING, RUNNING, PAUSED }
 
     enum class Reason(val label: String) {
         NONE("En espera"), MANUAL("Parada manual"), LIMIT("Límite alcanzado"),
-        TIME("Tiempo agotado"), USER_PAUSE("Pausa manual"), CHECKPOINT("Pausa programada"),
+        TIME("Tiempo agotado"), USER_PAUSE("Pausa manual"),
         WINDOW("Cambio de app"), SCREEN("Pantalla apagada"), INTERRUPTED("Interrupción"),
         ROTATION("Cambio de pantalla"), CANCELLED("Android canceló"),
         REJECTED("Android rechazó"), TIMEOUT("Sin respuesta"), BLOCKED("Panel sobre punto"), NOT_READY("Panel sin preparar")
@@ -33,9 +33,13 @@ object ClickEngine {
         val taps: Long = 0,
         val reason: Reason = Reason.NONE,
         val limit: Int? = null,
+        val firstConfirmationMs: Long? = null,
+        val durationMs: Long = 0,
+        val timing: String = "Sin intervalos medidos",
     ) {
-        val isActive get() = phase == Phase.RUNNING || phase == Phase.COUNTDOWN
+        val isActive get() = phase == Phase.RUNNING || phase == Phase.COUNTDOWN || phase == Phase.PREPARING
         val unresolved get() = sent - completed - cancelled
+        val cycleProgress: Int get() = if (taps == 0L) 0 else ((taps-1)%FIGURE_INTERVAL+1).toInt()
         val failed get() = cancelled + rejected
         fun report() = """
             Tiki-Tiki · ${if (sequential) "Secuencial" else "Simultáneo"}
@@ -43,6 +47,9 @@ object ClickEngine {
             Contactos intentados: $attempts · completados: $taps
             Gestos enviados: $sent · completados: $completed
             Cancelados: $cancelled · rechazados: $rejected · sin confirmar: $unresolved
+            Primera confirmación tras cuenta atrás: ${firstConfirmationMs?.let { "$it ms" } ?: "pendiente"}
+            Duración solicitada al sistema: $durationMs ms
+            $timing
             Android confirma gestos. La app de destino decide el resultado.
         """.trimIndent()
     }
@@ -54,7 +61,7 @@ object ClickEngine {
         fun tap(points: List<Point>, durationMs: Long, onResult: (Boolean) -> Unit): Boolean
     }
 
-    private const val FIGURE_INTERVAL = 500L
+    internal const val FIGURE_INTERVAL = 200L
     private var wakePause = CompletableDeferred<Unit>()
     private data class Resume(val points: List<Point>, val timing: Profile?)
     private var resumeGate: CompletableDeferred<Resume>? = null
@@ -82,10 +89,13 @@ object ClickEngine {
         resumeGate = null
         val last = current.value
         if (last.phase == Phase.IDLE) return
-        current.value = last.copy(phase = Phase.IDLE, countdown = 0, reason = reason)
-        if (last.attempts > 0) onFinished?.invoke(current.value)
+        current.value = last.copy(phase = Phase.IDLE, countdown = 0, reason = reason,
+            timing = metrics?.summary() ?: last.timing)
+        metrics = null
+        if (last.attempts > 0 || reason == Reason.NOT_READY) onFinished?.invoke(current.value)
     }
 
+    private var metrics: TimingWindow? = null
     private var job: Job? = null
     private val current = MutableStateFlow(State())
     val state = current.asStateFlow()
@@ -100,17 +110,11 @@ object ClickEngine {
         val n = positions.size
         count = n
         wakePause = CompletableDeferred()
-        val interval = profile.pauseEvery.takeIf { it > 0 }?.toLong() ?: Long.MAX_VALUE
-        var checkpoint = interval
         val intervals = LongArray(n) { profile.intervalFor(it) }
         var common = profile.sameInterval
         // En secuencial esperamos la confirmación y el margen antes del siguiente envío.
         // Un intervalo de 40 ms no debe recortar un contacto de 50 ms a 20 ms.
-        fun contactDuration(): Long {
-            val maximum = if (profile.sequential) maxOf(50L, intervals.min()/2) else intervals.min()/2
-            return profile.tapDurationMs.coerceIn(1,maximum)
-        }
-        var duration = contactDuration()
+        var duration = profile.effectiveDuration(intervals.min())
         var stats = State(Phase.COUNTDOWN, profile.startDelaySec, profile.id, profile.sequential,
             limit = profile.stopValue.takeIf { profile.stopMode == StopMode.AFTER_TAPS })
         current.value = stats
@@ -121,12 +125,16 @@ object ClickEngine {
                     current.value = stats.copy(countdown = s)
                     delay(1000)
                 }
-                stats = stats.copy(phase = Phase.RUNNING, countdown = 0)
+                val preparation = clock()
+                val samples = TimingWindow().also { metrics = it }
+                stats = stats.copy(phase = Phase.PREPARING, countdown = 0, durationMs = duration)
                 current.value = stats
                 if (withTimeoutOrNull(1500) { dispatcher.prepare() } != true) {
                     reason = Reason.NOT_READY
                     return@launch
                 }
+                stats = stats.copy(phase = Phase.RUNNING)
+                current.value = stats
                 val start = clock()
                 val next = LongArray(n) { start }
                 val limit = profile.stopValue.coerceAtLeast(1).toLong()
@@ -138,30 +146,31 @@ object ClickEngine {
                 while (isActive && stats.attempts < max) {
                     val now = clock()
                     if (now >= deadline) { reason = Reason.TIME; break }
-                    if (stats.attempts >= checkpoint || wakePause.isCompleted) {
-                        val scheduled = stats.attempts >= checkpoint
-                        if (scheduled) checkpoint += interval
+                    if (wakePause.isCompleted) {
                         val gate = CompletableDeferred<Resume>()
                         resumeGate = gate
-                        current.value = stats.copy(phase = Phase.PAUSED, reason = if (scheduled) Reason.CHECKPOINT else Reason.USER_PAUSE)
+                        current.value = stats.copy(phase = Phase.PAUSED, reason = Reason.USER_PAUSE, timing = samples.summary())
                         val updated = gate.await()
                         pendingPoints = null
                         activePoints = updated.points
                         updated.timing?.let { timing ->
                             common = timing.sameInterval
                             for (i in intervals.indices) intervals[i] = timing.intervalFor(i)
-                            duration = contactDuration()
+                            duration = profile.effectiveDuration(intervals.min())
                             next.fill(clock())
                             ready = clock()
                         }
                         resumeGate = null
                         wakePause = CompletableDeferred()
-                        if (deadline != Long.MAX_VALUE) deadline += clock() - now
-                        current.value = stats
+                        current.value = stats.copy(phase = Phase.PREPARING, durationMs = duration)
                         if (withTimeoutOrNull(1500) { dispatcher.prepare() } != true) {
                             reason = Reason.NOT_READY
                             break
                         }
+                        if (deadline != Long.MAX_VALUE) deadline += clock() - now
+                        samples.reset()
+                        stats = stats.copy(durationMs = duration, timing = samples.summary())
+                        current.value = stats
                         continue
                     }
                     val wake = maxOf(ready, next.min()).coerceAtMost(deadline)
@@ -186,7 +195,7 @@ object ClickEngine {
                             break
                         }
                         if (rotate && batch.size.toLong() >= remaining) break
-                        if (stats.attempts + batch.size >= minOf(max, checkpoint)) break
+                        if (stats.attempts + batch.size >= max) break
                     }
                     ready = now + if (profile.sequential && common)
                         intervals[0] else Profile.MIN_INTERVAL_MS
@@ -202,19 +211,23 @@ object ClickEngine {
                         false
                     }
                     ensureActive()
-                    stats = stats.copy(attempts = stats.attempts + batch.size)
                     if (!accepted) {
                         reason = Reason.REJECTED
-                        stats = stats.copy(rejected = stats.rejected + 1)
+                        stats = stats.copy(attempts = stats.attempts + batch.size, rejected = stats.rejected + 1)
                         current.value = stats
                         break
                     }
-                    stats = stats.copy(sent = stats.sent + 1)
+                    stats = stats.copy(attempts = stats.attempts + batch.size, sent = stats.sent + 1)
                     current.value = stats
                     val ok = withTimeoutOrNull(duration + 2000) { result.await() }
                     if (ok == null) { reason = Reason.TIMEOUT; break }
-                    stats = if (ok) stats.copy(completed = stats.completed + 1,
-                        taps = stats.taps + batch.size)
+                    stats = if (ok) {
+                        val confirmed = clock()
+                        samples.add(confirmed)
+                        stats.copy(completed = stats.completed + 1, taps = stats.taps + batch.size,
+                            firstConfirmationMs = stats.firstConfirmationMs ?: (confirmed-preparation),
+                            timing = if (samples.due()) samples.summary() else stats.timing)
+                    }
                     else stats.copy(cancelled = stats.cancelled + 1)
                     current.value = stats
                     if (!ok) { reason = Reason.CANCELLED; break }
@@ -223,8 +236,9 @@ object ClickEngine {
                     if (profile.sequential) {
                         // El primer clic tras cambiar las ventanas puede quedar en cola
                         // mientras la aplicación receptora recupera el foco.
+                        val late = (clock()-now-duration).coerceIn(0L,100L)
                         val rest = if (stats.completed == 1L && intervals.min() <= 150L)
-                            300L else 64L
+                            300L else Profile.REST_MS + late
                         ready = maxOf(ready, clock() + rest)
                     }
                     if (stats.attempts >= max) reason = Reason.LIMIT

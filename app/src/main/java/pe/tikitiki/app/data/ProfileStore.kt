@@ -23,12 +23,13 @@ object ProfileStore {
     fun init(context: Context) {
         if (::prefs.isInitialized) return
         prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        _profiles.value = load().map(QuickLayout::migrate)
+        _profiles.value = load()
     }
 
     fun history(): List<String> {
-        val array = JSONArray(prefs.getString("sessions", "[]") ?: "[]")
-        return List(array.length()) { array.getString(it) }
+        val array = runCatching { JSONArray(prefs.getString("sessions", "[]") ?: "[]") }
+            .getOrNull() ?: return emptyList()
+        return List(array.length()) { array.optString(it) }
     }
 
     private val counters = listOf("runs","attempts","completed","failed","unresolved")
@@ -47,14 +48,13 @@ object ProfileStore {
     fun restore(batch: List<Profile>) {
         require(batch.isNotEmpty() && batch.map { it.id }.distinct().size == batch.size)
         require(batch.none { get(it.id) != null })
-        persist(_profiles.value + batch.map(QuickLayout::migrate))
+        persist(_profiles.value + batch)
     }
 
     @Synchronized
     fun recoverPrevious() {
         val raw = prefs.getString("previous", null) ?: return
-        val items = JSONArray(raw)
-        val restored = List(items.length()) { Profile.fromJson(items.getJSONObject(it)) }
+        val restored = decodeProfiles(raw) ?: return
         persist(restored)
     }
 
@@ -62,7 +62,7 @@ object ProfileStore {
 
     fun record(s: pe.tikitiki.app.engine.ClickEngine.State) {
         val date = java.text.DateFormat.getDateTimeInstance(3, 3).format(java.util.Date())
-        val entry = "$date · ${s.reason.label} · ${get(s.profileId ?: "")?.name.orEmpty()}\n${s.taps}/${s.attempts} contactos · ${s.completed} gestos · ${s.failed} fallidos · ${s.unresolved} sin confirmar"
+        val entry = "$date · ${s.reason.label} · ${get(s.profileId ?: "")?.name.orEmpty()}\n${s.taps}/${s.attempts} contactos · ${s.completed} gestos · ${s.failed} fallidos · ${s.unresolved} sin confirmar\nPrimera confirmación (ms): ${s.firstConfirmationMs ?: "—"} · ${s.timing}"
         val edit = prefs.edit().putString("sessions", JSONArray(listOf(entry) + history().take(29)).toString())
         val delta = listOf(1L,s.attempts,s.completed,s.failed,s.unresolved)
         totals().forEachIndexed { i,v -> edit.putLong(counters[i],v + delta[i]) }
@@ -89,33 +89,43 @@ object ProfileStore {
         save(src.copy(id = java.util.UUID.randomUUID().toString(), name = "${src.name} (copia)"))
     }
 
-    /** Actualiza solo las posiciones de los puntos (se llama desde el panel flotante). */
-    @Synchronized
-    fun updatePositions(id: String, positions: List<Pair<Int, Int>>) {
-        val p = get(id) ?: return
-        val pts = positions.mapIndexed { i, (x, y) ->
-            val old = p.points.getOrNull(i)
-            TapPoint(x, y, old?.intervalMs ?: p.intervalMs)
-        }
-        save(p.copy(points = pts))
-    }
-
     private fun persist(list: List<Profile>) {
         if (list == _profiles.value) return
-        val previous = prefs.getString(KEY,null)
+        val previous = JSONArray().apply { _profiles.value.forEach { put(it.toJson()) } }.toString()
         _profiles.value = list
         val arr = JSONArray().apply { list.forEach { put(it.toJson()) } }
         val edit = prefs.edit().putString(KEY, arr.toString())
-        if (previous != null) edit.putString("previous",previous)
+        if (prefs.contains(KEY)) {
+            prefs.getString("previous",null)?.let { edit.putString("older",it) }
+            edit.putString("previous",previous)
+        }
         edit.apply()
         _revision.value++
     }
 
+    internal fun decodeProfiles(raw: String): List<Profile>? {
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return null
+        val valid = (0 until arr.length()).mapNotNull { i ->
+            runCatching {
+                val profile = Profile.fromJson(arr.getJSONObject(i))
+                require(profile.id.isNotBlank() && profile.points.size in 1..Profile.MAX_POINTS)
+                require(profile.intervalMs in 40L..60000L && profile.tapDurationMs in 1L..60000L)
+                require(profile.points.all { it.intervalMs in 40L..60000L })
+                pe.tikitiki.app.overlay.Zone.decode(profile.zone)
+                profile
+            }.getOrNull()
+        }.distinctBy { it.id }
+        return valid.takeIf { arr.length() == 0 || it.isNotEmpty() }
+    }
+
     private fun load(): List<Profile> {
-        val raw = prefs.getString(KEY, null) ?: return emptyList()
-        return runCatching {
-            val arr = JSONArray(raw)
-            (0 until arr.length()).map { Profile.fromJson(arr.getJSONObject(it)) }
-        }.getOrDefault(emptyList())
+        for (key in listOf(KEY,"previous","older")) {
+            val raw = prefs.getString(key,null) ?: continue
+            val decoded = decodeProfiles(raw)
+            if (key == KEY && (decoded == null || decoded.size != JSONArray(raw).length()))
+                prefs.edit().putString("damaged",raw).apply()
+            if (decoded != null) return decoded
+        }
+        return emptyList()
     }
 }

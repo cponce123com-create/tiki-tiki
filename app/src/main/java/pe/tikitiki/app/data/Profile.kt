@@ -18,8 +18,6 @@ data class Profile(
     val id: String = UUID.randomUUID().toString(),
     val name: String = "Mi perfil",
     val points: List<TapPoint> = emptyList(),
-    /** true = todos los puntos usan [intervalMs]; false = cada punto usa su propio intervalo. */
-    val pauseEvery: Int = 0,
     val markerSize: Int = 36,
     val opacity: Int = 65,
     val numbered: Boolean = true,
@@ -34,7 +32,24 @@ data class Profile(
     /** Número de toques o de minutos, según [stopMode]. */
     val stopValue: Int = 100,
     val startDelaySec: Int = 3,
+    val manual: Boolean = false,
+    val screenWidth: Int = 0,
+    val screenHeight: Int = 0,
 ) {
+    // Conservar la referencia original hasta que se confirme una edición.
+    fun onScreen(w: Int, h: Int): Profile {
+        if (w < 2 || h < 2 || (screenWidth == w && screenHeight == h)) return this
+        if (screenWidth < 2 || screenHeight < 2) return copy(screenWidth=w,screenHeight=h)
+        fun x(v: Int) = kotlin.math.round(v.toDouble()*(w-1)/(screenWidth-1)).toInt()
+        fun y(v: Int) = kotlin.math.round(v.toDouble()*(h-1)/(screenHeight-1)).toInt()
+        fun scale(s: pe.tikitiki.app.overlay.Shape) = s.copy(pts=s.pts.map {
+            pe.tikitiki.app.overlay.XY(x(it.x),y(it.y))
+        })
+        val z = pe.tikitiki.app.overlay.Zone.decode(zone)
+        return copy(screenWidth=w,screenHeight=h,points=points.map { it.copy(x=x(it.x),y=y(it.y)) },
+            zone=z.copy(area=z.area?.let(::scale),holes=z.holes.map(::scale)).encode())
+    }
+
     fun stopLabel() = when (stopMode) {
         StopMode.AFTER_TAPS -> "Fin: $stopValue intentos"
         StopMode.AFTER_MINUTES -> "Fin: $stopValue min"
@@ -45,13 +60,29 @@ data class Profile(
         (if (sameInterval) intervalMs else points.getOrNull(index)?.intervalMs ?: intervalMs)
             .coerceAtLeast(MIN_INTERVAL_MS)
 
+    fun effectiveDuration(shortestMs: Long = points.indices.minOfOrNull { intervalFor(it) } ?: intervalMs): Long {
+        val half = shortestMs.coerceAtLeast(MIN_INTERVAL_MS)/2
+        return tapDurationMs.coerceIn(1,if (sequential) maxOf(50L,half) else half)
+    }
+
+    fun timingSummary(): String {
+        val duration = effectiveDuration()
+        val contact = "Contacto de $duration ms"
+        if (!sequential || !sameInterval) return contact
+        val minimum = maxOf(intervalFor(0),duration+REST_MS)
+        return "$contact · al menos $minimum ms entre gestos"
+    }
+
     fun speedSummary(): String =
         if (sameInterval) "cada ${formatMs(intervalMs)}" else "velocidad por punto"
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("name", name)
-        put("pauseEvery", pauseEvery)
+        put("quickDefaults", 2)
+        put("manual",manual)
+        put("screenWidth",screenWidth)
+        put("screenHeight",screenHeight)
         put("markerSize", markerSize)
         put("opacity", opacity)
         put("numbered", numbered)
@@ -79,6 +110,7 @@ data class Profile(
     companion object {
         fun templateStop(isTest: Boolean) = if (isTest) StopMode.AFTER_TAPS else StopMode.NEVER
 
+        const val REST_MS = 96L
         const val MIN_INTERVAL_MS = 40L
         const val MAX_INTERVAL_MS = 60_000L
         const val DEFAULT_INTERVAL_MS = 100L
@@ -90,11 +122,13 @@ data class Profile(
                 val p = arr.getJSONObject(i)
                 TapPoint(p.getInt("x"), p.getInt("y"), p.optLong("intervalMs", DEFAULT_INTERVAL_MS))
             }
-            return Profile(
+            val profile = Profile(
                 id = o.getString("id"),
+                manual = o.optBoolean("manual",false),
+                screenWidth = o.optInt("screenWidth",0),
+                screenHeight = o.optInt("screenHeight",0),
                 name = o.optString("name", "Mi perfil"),
                 points = pts,
-                pauseEvery = o.optInt("pauseEvery", 0).coerceIn(0, 1000000),
                 markerSize = o.optInt("markerSize", 36).coerceIn(28, 52),
                 opacity = o.optInt("opacity", 65).coerceIn(10, 100),
                 numbered = o.optBoolean("numbered", true),
@@ -110,6 +144,7 @@ data class Profile(
                 stopValue = o.optInt("stopValue", 100),
                 startDelaySec = o.optInt("startDelaySec", 3),
             )
+            return QuickLayout.migrate(profile, o.optInt("pauseEvery", 0), o.optInt("quickDefaults", 0))
         }
 
         /** Posición inicial del punto número [index], repartidos en el centro de la pantalla. */

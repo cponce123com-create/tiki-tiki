@@ -10,7 +10,8 @@ import kotlin.math.*
 @SuppressLint("ClickableViewAccessibility", "SetTextI18n")
 class ZoneEditor(
     context: Context, initial: Zone, centers: List<Point>,
-    private val applyZone: (Zone, List<XY>) -> Unit, cancel: () -> Unit
+    private val applyZone: (Zone, List<XY>) -> Unit, cancel: () -> Unit,
+    private val diameter: Int = 1
 ) : FrameLayout(context) {
     private var zone = initial
     private val points = centers.map { XY(it.x, it.y) }.toMutableList()
@@ -104,7 +105,7 @@ class ZoneEditor(
         tool("Salir", cancel)
         tool("Guardar") {
             if (anchor != null) hint.text = "Falta el segundo toque"
-            else if (points.all { zone.allows(it) && visible(it) }) applyZone(zone, points.toList())
+            else if (zone.accepts(points,diameter) && points.all { visible(it) }) applyZone(zone, points.toList())
             else hint.text = "Mueve los puntos rojos o pulsa Distribuir"
         }
     }
@@ -119,7 +120,7 @@ class ZoneEditor(
         for (y in step until getChildAt(0).top step step)
             for (x in step until width step step) {
                 val p = XY(x+origin[0], y+origin[1])
-                if (zone.allows(p)) candidates.add(p)
+                if (zone.fits(p,(diameter+1)/2)) candidates.add(p)
             }
         val selected = mutableListOf<XY>()
         repeat(points.size) {
@@ -127,7 +128,7 @@ class ZoneEditor(
                 selected.minOfOrNull { it.distance(p) } ?: -p.distance(XY(width/2+origin[0],height/2+origin[1]))
             } ?: run { hint.text = "Amplía la zona para separar los puntos"; return }
             selected.add(best)
-            candidates.removeAll { it.distance(best) < step*2 }
+            candidates.removeAll { it.distance(best) < diameter+2 }
         }
         rememberEdit()
         points.clear()
@@ -234,7 +235,7 @@ class ZoneEditor(
         pen.textAlign = Paint.Align.CENTER
         pen.textSize = 16*unit
         points.forEachIndexed { i,p ->
-            pen.color = if (zone.allows(p) && visible(p)) 0xFF5942DC.toInt() else Color.RED
+            pen.color = if (zone.fits(p,(diameter+1)/2) && visible(p)) 0xFF5942DC.toInt() else Color.RED
             canvas.drawCircle(p.x.toFloat(),p.y.toFloat(),20*unit,pen)
             pen.color = Color.WHITE
             canvas.drawText((i+1).toString(),p.x.toFloat(),p.y+6*unit,pen)

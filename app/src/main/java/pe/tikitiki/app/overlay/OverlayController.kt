@@ -48,6 +48,9 @@ class OverlayController(
     private var panel: View? = null
     private var panelParams: WindowManager.LayoutParams? = null
     private var playBtn: TextView? = null
+    private var compactCounter: TextView? = null
+    private var cycleBar: android.widget.ProgressBar? = null
+    private var compactStop: TextView? = null
     private var statusTxt: TextView? = null
     private var addBtn: TextView? = null
     private var removeBtn: TextView? = null
@@ -67,12 +70,20 @@ class OverlayController(
         }
     }
 
+    internal val visibleStopButton get() = compactStop?.takeIf { it.isShown }
+    internal val visibleCycle get() = cycleBar?.takeIf { it.isShown }?.progress
+
     internal val visibleFigureButton: TextView?
         get() = figureButtons.firstOrNull { it.isShown }
 
-    private fun changeFigure() {
+    private fun activeProfile(id: String): Profile? {
+        val m = context.resources.displayMetrics
+        return ProfileStore.get(id)?.onScreen(m.widthPixels,m.heightPixels)
+    }
+
+    private fun changeFigure(automatic: Boolean = false) {
         val id = profileId ?: return
-        val profile = ProfileStore.get(id) ?: return
+        val profile = activeProfile(id) ?: return
         val zone = runCatching { Zone.decode(profile.zone) }.getOrNull()
         if (zone?.area?.mode != "R") return notifyUser("Elige una zona rectangular")
         if (targets.size < 3) return notifyUser("Se necesitan al menos tres puntos")
@@ -99,7 +110,7 @@ class OverlayController(
                 if (v.isAttachedToWindow) wm.updateViewLayout(v,params)
             }
             placed = points
-            ProfileStore.updatePositions(id,points.map { it.x to it.y })
+            if (!automatic) ProfileStore.save(withPositions(profile,points,false))
             showFigure(next)
             timingBar?.visibility = View.GONE
             return
@@ -120,8 +131,10 @@ class OverlayController(
 
     // ───────────────────────── Mostrar / ocultar ─────────────────────────
 
-    fun show(profile: Profile) {
+    fun show(source: Profile) {
         hide()
+        val m = context.resources.displayMetrics
+        val profile = source.onScreen(m.widthPixels,m.heightPixels)
         settings = profile
         profileId = profile.id
 
@@ -163,7 +176,7 @@ class OverlayController(
         placed = points.take(maxPoints).map { XY(it.x,it.y) }
         createPanel(profile.name)
         val zone = runCatching { Zone.decode(profile.zone) }.getOrNull()
-        showFigure(zone?.let { z -> Figure.entries.firstOrNull {
+        showFigure(if (profile.manual) null else zone?.let { z -> Figure.entries.firstOrNull {
             it.positions(z,placed.size,targetSize) == placed
         } })
 
@@ -174,7 +187,7 @@ class OverlayController(
 
     fun hide() {
         closeEditor()
-        if (panel != null && !ClickEngine.state.value.isActive) savePositions()
+        if (panel != null && figure == null && !ClickEngine.state.value.isActive) savePositions()
         ClickEngine.stop()
         scope?.cancel()
         scope = null
@@ -192,6 +205,15 @@ class OverlayController(
         fold = null
         previousPhase = ClickEngine.Phase.IDLE
         panel = null
+        compactCounter = null
+        compactStop = null
+        cycleBar = null
+        statusTxt = null
+        playBtn = null
+        addBtn = null
+        removeBtn = null
+        lastTaps = -1L
+        lastRender = 0L
         panelParams = null
         profileId = null
     }
@@ -199,6 +221,8 @@ class OverlayController(
     // ───────────────────────── Panel de control ─────────────────────────
 
     private fun createPanel(title: String) {
+        val screen = context.resources.displayMetrics
+        val actionWidth = min(dp(48), (screen.widthPixels-dp(12))/6)
         val bar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -249,7 +273,7 @@ class OverlayController(
                     notifyUser("Finaliza primero con ■")
                     return@setOnClickListener
                 }
-                val raw = profileId?.let { ProfileStore.get(it) }?.zone ?: return@setOnClickListener
+                val raw = profileId?.let { activeProfile(it) }?.zone ?: return@setOnClickListener
                 val limits = runCatching { Zone.decode(raw) }.getOrNull()
                     ?: return@setOnClickListener notifyUser("Revisa la zona")
                 hide()
@@ -271,7 +295,7 @@ class OverlayController(
         }
         val extras = LinearLayout(context).apply {
             gravity = Gravity.CENTER
-            listOf(config, zone, gesture, add, remove, close).forEach { addView(it, dp(48), dp(44)) }
+            listOf(config, zone, gesture, add, remove, close).forEach { addView(it, actionWidth, dp(48)) }
         }
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -282,8 +306,9 @@ class OverlayController(
             addView(extras)
         }
         status.gravity = Gravity.CENTER
-        status.maxWidth = dp(138)
+        status.minWidth = 0
         status.textSize = 11f
+        status.ellipsize = android.text.TextUtils.TruncateAt.END
         status.contentDescription = "Mostrar u ocultar herramientas"
         status.setOnClickListener {
             extras.visibility = if (extras.visibility == View.GONE) View.VISIBLE else View.GONE
@@ -295,11 +320,11 @@ class OverlayController(
         val expandedFigure = figureButton()
         val compactFigure = figureButton()
         figureButtons = listOf(expandedFigure,compactFigure)
-        status.maxWidth = dp(112)
+        status.maxWidth = min(dp(116),screen.widthPixels-4*actionWidth-dp(28)).coerceAtLeast(dp(48))
         listOf(handle, play, status, expandedFigure, stop).forEachIndexed { i, v ->
             val lp = LinearLayout.LayoutParams(
-                if (v === status) LinearLayout.LayoutParams.WRAP_CONTENT else dp(44),
-                dp(44)
+                if (v === status) LinearLayout.LayoutParams.WRAP_CONTENT else actionWidth,
+                dp(48)
             )
             if (i > 0) lp.marginStart = dp(4)
             bar.addView(v, lp)
@@ -313,14 +338,29 @@ class OverlayController(
             y = (context.resources.displayMetrics.heightPixels * 0.135f).roundToInt()
         }
         val bubble = iconButton("▶", ACCENT, Color.WHITE, "Abrir controles").apply {
-            alpha = 0.78f
+            alpha = 0.95f
             textSize = 15f
             setTextColor(0xFF08222B.toInt())
         }
+        compactCounter = bubble
         container.addView(bubble, dp(48), dp(48))
         bubble.visibility = View.GONE
         container.addView(compactFigure,dp(48),dp(48))
         compactFigure.visibility = View.GONE
+        val cycle = android.widget.ProgressBar(context,null,android.R.attr.progressBarStyleHorizontal).apply {
+            max = ClickEngine.FIGURE_INTERVAL.toInt()
+            progressTintList = android.content.res.ColorStateList.valueOf(ACCENT)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0xFF375364.toInt())
+            visibility = View.GONE
+        }
+        cycleBar = cycle
+        container.addView(cycle,dp(40),dp(8))
+        val finishButton = iconButton("■",0xFF482632.toInt(),0xFFFFA6AC.toInt(),"Detener sesión").apply {
+            visibility = View.GONE
+            setOnClickListener { ClickEngine.stop() }
+        }
+        compactStop = finishButton
+        container.addView(finishButton,dp(48),dp(48))
         val chooser = LinearLayout(context).apply {
             gravity = Gravity.CENTER
             visibility = View.GONE
@@ -334,7 +374,7 @@ class OverlayController(
                 if (small) {
                     oldX = params.x
                     oldY = params.y
-                    params.x = if (params.x > context.resources.displayMetrics.widthPixels/2)
+                    params.x = if (params.x + container.width/2 > screen.widthPixels/2)
                         context.resources.displayMetrics.widthPixels - dp(48) else 0
                 } else {
                     params.x = oldX
@@ -343,19 +383,40 @@ class OverlayController(
                 chooser.visibility = View.GONE
                 bubble.visibility = if (small) View.VISIBLE else View.GONE
                 compactFigure.visibility = bubble.visibility
+                if (!small) {
+                    cycle.visibility = View.GONE
+                    finishButton.visibility = View.GONE
+                }
                 bar.visibility = if (small) View.GONE else View.VISIBLE
                 extras.visibility = bar.visibility
                 wm.updateViewLayout(container, params)
             }
         }
         handle.contentDescription = "Toca para minimizar o arrastra para mover"
-        handle.setOnClickListener { fold?.invoke(true) }
+        handle.setOnClickListener {
+            fold?.invoke(true)
+            lastTaps = -1
+            lastRender = 0
+            if (ClickEngine.state.value.isActive) {
+                compactStop?.visibility = View.VISIBLE
+                render(ClickEngine.state.value)
+            }
+        }
         bubble.setOnClickListener {
             if (ClickEngine.state.value.isActive) togglePlay()
             fold?.invoke(false)
         }
         makeDraggable(bubble, container, params)
         makeDraggable(handle, container, params)
+        container.addOnLayoutChangeListener { v,_,_,_,_,_,_,_,_ ->
+            val x = params.x.coerceIn(0,(screen.widthPixels-v.width).coerceAtLeast(0))
+            val y = params.y.coerceIn(0,(screen.heightPixels-v.height).coerceAtLeast(0))
+            if (v.isAttachedToWindow && (params.x != x || params.y != y)) {
+                params.x = x
+                params.y = y
+                wm.updateViewLayout(v,params)
+            }
+        }
         wm.addView(container, params)
         container.post {
             if (container.isAttachedToWindow && bubble.visibility == View.GONE) {
@@ -374,34 +435,63 @@ class OverlayController(
 
     private var detached = false
     private var lastRender = 0L
+    private var lastTaps = -1L
 
     private fun render(state: ClickEngine.State) {
         // Limitar los redibujados sin retrasar inicio, parada ni cuenta regresiva.
         val now = android.os.SystemClock.uptimeMillis()
-        if (state.phase == ClickEngine.Phase.RUNNING && state.attempts > 0 &&
-            lastRender != 0L && now - lastRender < 200L) return
-        lastRender = if (state.phase == ClickEngine.Phase.RUNNING) now else 0L
         val running = state.isActive
-        frame?.visibility = if (running || editor != null) View.GONE else View.VISIBLE
-        if (running) timingBar?.visibility = View.GONE
-        if (previousPhase != state.phase) {
+        val active = state.phase == ClickEngine.Phase.RUNNING
+        val transition = previousPhase != state.phase
+        val counterOnly = active && !transition && detached
+        if (counterOnly && (state.taps == lastTaps ||
+            (now-lastRender < 300 && state.cycleProgress != ClickEngine.FIGURE_INTERVAL.toInt()))) return
+        lastTaps = state.taps
+        lastRender = now
+        if (transition) {
             if (!running || settings.compact) fold?.invoke(running)
             previousPhase = state.phase
         }
-        val bubble = (panel as? LinearLayout)?.getChildAt(2) as? TextView
-        bubble?.text = if (state.phase == ClickEngine.Phase.RUNNING)
-            "Ⅱ\n${state.taps}" else if (running) "${state.countdown}" else "▶"
+        val bubble = compactCounter
+        val compact = bubble?.visibility == View.VISIBLE
+        val cycling = figure != null && targets.size >= 3
+        if (compact && active) {
+            bubble?.text = "Ⅱ\n${state.taps}"
+            cycleBar?.apply {
+                visibility = if (cycling) View.VISIBLE else View.GONE
+                progress = state.cycleProgress
+                contentDescription = "Ciclo ${state.cycleProgress} de $max"
+            }
+        } else if (active) {
+            val detail = if (cycling) "${state.cycleProgress}/${ClickEngine.FIGURE_INTERVAL} · ${figure?.label}" else "Manual"
+            val total = state.limit?.let { "${state.taps}/$it" } ?: state.taps.toString()
+            statusTxt?.text = "Android · $total\n$detail"
+        }
+        if (counterOnly) return
+        compactStop?.visibility = if (compact && running) View.VISIBLE else View.GONE
+        if (!active) cycleBar?.apply {
+            visibility = if (compact && running && cycling) View.VISIBLE else View.GONE
+            progress = state.cycleProgress
+        }
+        frame?.visibility = if (running || editor != null) View.GONE else View.VISIBLE
+        if (running) timingBar?.visibility = View.GONE
+        if (!active) bubble?.text = when {
+            state.phase == ClickEngine.Phase.PREPARING -> "…"
+            running -> "${state.countdown}"
+            else -> "▶"
+        }
         bubble?.textSize = if (running) 11f else 15f
-        bubble?.contentDescription = if (running) "Pausar y mostrar controles" else "Mostrar controles"
+        bubble?.contentDescription = if (active) "Pausar y mostrar controles" else if (running) "Cancelar inicio" else "Mostrar controles"
 
         playBtn?.text = if (state.phase == ClickEngine.Phase.RUNNING) "Ⅱ" else if (running) "■" else "▶"
         (playBtn?.background as? GradientDrawable)?.setColor(if (running) STOP_RED else ACCENT)
 
-        statusTxt?.text = when (state.phase) {
+        playBtn?.contentDescription = if (active) "Pausar" else if (running) "Cancelar inicio" else "Iniciar o reanudar"
+        if (!active) statusTxt?.text = when (state.phase) {
+            ClickEngine.Phase.PREPARING -> "Preparando puntos…"
             ClickEngine.Phase.PAUSED -> "${state.reason.label}\n${state.attempts} · ▶ reanudar"
             ClickEngine.Phase.COUNTDOWN -> "Empieza en ${state.countdown}…"
-            ClickEngine.Phase.RUNNING ->
-                "Toques: ${state.taps}\n${state.attempts}/${state.limit ?: "∞"} intentos"
+            ClickEngine.Phase.RUNNING -> ""
             ClickEngine.Phase.IDLE -> when {
                 state.profileId != profileId || state.reason == ClickEngine.Reason.NONE ->
                     "${targets.size} puntos\n${settings.stopLabel()}"
@@ -449,7 +539,7 @@ class OverlayController(
             savePositions()
             currentCenters()
         }
-        val profile = ProfileStore.get(id) ?: return
+        val profile = activeProfile(id) ?: return
         placed = points.map { XY(it.x,it.y) }
         val area = runCatching { Zone.decode(profile.zone) }.getOrNull()
         val bounds = android.graphics.Rect()
@@ -459,7 +549,13 @@ class OverlayController(
             it.getLocationOnScreen(loc)
             bounds.set(loc[0], loc[1], loc[0]+it.width, loc[1]+it.height)
         }
-        if (area == null || points.any { !area.allows(XY(it.x,it.y)) || bounds.contains(it.x,it.y) }) {
+        val m = context.resources.displayMetrics
+        val radius = (targetSize+1)/2
+        if (area == null || !area.accepts(placed,targetSize) ||
+            placed.any { it.x !in radius until m.widthPixels-radius || it.y !in radius until m.heightPixels-radius }) {
+            return notifyUser("Separa los puntos y deja espacio en los bordes de la zona")
+        }
+        if (points.any { bounds.contains(it.x,it.y) }) {
             notifyUser("Revisa Zona y aparta el panel de los puntos")
             return
         }
@@ -469,8 +565,9 @@ class OverlayController(
             // Tras plegarse o moverse, el panel puede ocupar un punto que antes estaba libre.
             val location = IntArray(2)
             ClickEngine.start(profile, points, object : ClickEngine.TapDispatcher {
+                private var firstStart = true
                 override fun rotatesFigures() = figure != null && targets.size >= 3
-                override fun advanceFigure() = changeFigure()
+                override fun advanceFigure() = changeFigure(automatic=true)
 
                 override suspend fun prepare(): Boolean {
                     var stable = 0
@@ -485,8 +582,14 @@ class OverlayController(
                     }
                     // Dejar que Android retire las superficies de entrada antes del primer DOWN.
                     kotlinx.coroutines.delay(150)
-                    return detached && viewReady() &&
-                        ClickEngine.reposition(id, placed.map { Point(it.x,it.y) })
+                    if (!detached || !viewReady()) return false
+                    // Aplicar la misma transición que el botón antes del primer envío.
+                    // Respetar los puntos manuales y la figura al reanudar.
+                    if (firstStart && id == QuickLayout.ID && figure == Figure.GRID && targets.size >= 3) {
+                        changeFigure(automatic=true)
+                    }
+                    firstStart = false
+                    return ClickEngine.reposition(id, placed.map { Point(it.x,it.y) })
                 }
 
                 private fun viewReady() = panel?.isAttachedToWindow == true &&
@@ -521,7 +624,7 @@ class OverlayController(
     private fun editZone() {
         if (ClickEngine.state.value.isActive) return notifyUser("Primero pulsa pausa")
         val id = profileId ?: return
-        val profile = ProfileStore.get(id) ?: return
+        val profile = activeProfile(id) ?: return
         val area = runCatching { Zone.decode(profile.zone) }.getOrElse {
             notifyUser("Zona ilegible. Dibuja una nueva antes de guardar")
             Zone()
@@ -532,16 +635,15 @@ class OverlayController(
                 frame?.takeIf { it.isAttachedToWindow }?.let { wm.removeViewImmediate(it) }
                 frame = null
             }
-            ProfileStore.get(id)?.let { ProfileStore.save(it.copy(zone = zone.encode())) }
+            ProfileStore.save(withPositions(profile.copy(zone=zone.encode()),points,true))
             showFigure(null)
-            ProfileStore.updatePositions(id, points.map { it.x to it.y })
             targets.forEachIndexed { i, (v,p) ->
                 p.x += points[i].x - centers[i].x
                 p.y += points[i].y - centers[i].y
                 wm.updateViewLayout(v,p)
             }
             closeEditor()
-        }, ::closeEditor)
+        }, ::closeEditor, targetSize)
         wm.addView(view, baseParams(-1,-1))
         editor = view
         timingBar?.visibility = View.GONE
@@ -556,7 +658,7 @@ class OverlayController(
         if (ClickEngine.state.value.isActive) return
         val row = timingBar ?: return
         val id = profileId ?: return
-        val profile = ProfileStore.get(id) ?: return
+        val profile = activeProfile(id) ?: return
         if (index !in profile.points.indices) return
         if (selected == index && row.visibility == View.VISIBLE) {
             row.visibility = View.GONE
@@ -576,7 +678,7 @@ class OverlayController(
                 gravity = Gravity.CENTER
                 setTextColor(if (active) ACCENT else Color.WHITE)
                 setOnClickListener {
-                    val latest = ProfileStore.get(id) ?: return@setOnClickListener
+                    val latest = activeProfile(id) ?: return@setOnClickListener
                     if (index !in latest.points.indices || ClickEngine.state.value.isActive) return@setOnClickListener
                     settings = QuickLayout.setInterval(latest,index,speed)
                     ProfileStore.save(settings)
@@ -676,13 +778,16 @@ class OverlayController(
         }
     }
 
+    private fun withPositions(profile: Profile, points: List<XY>, manual: Boolean) =
+        profile.copy(manual=manual,points=points.mapIndexed { i,p ->
+            pe.tikitiki.app.data.TapPoint(p.x,p.y,profile.points.getOrNull(i)?.intervalMs ?: profile.intervalMs)
+        })
+
     private fun savePositions() {
-        if (detached) return
-        val id = profileId ?: return
-        if (targets.isEmpty() || targets.any { it.first.width == 0 }) return
-        val centers = currentCenters().map { it.x to it.y }
-        if (ProfileStore.get(id)?.points?.map { it.x to it.y } != centers)
-            ProfileStore.updatePositions(id, centers)
+        if (detached || figure != null || targets.isEmpty() || targets.any { it.first.width == 0 }) return
+        val profile = activeProfile(profileId ?: return) ?: return
+        val centers = currentCenters().map { XY(it.x,it.y) }
+        ProfileStore.save(withPositions(profile,centers,true))
     }
 
     // ───────────────────────── Utilidades ─────────────────────────

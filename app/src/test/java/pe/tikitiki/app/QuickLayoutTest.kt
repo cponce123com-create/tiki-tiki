@@ -6,7 +6,7 @@ import pe.tikitiki.app.data.*
 import pe.tikitiki.app.overlay.*
 
 class QuickLayoutTest {
-    private val p = QuickLayout.create(1080,2400,6,100L,false)
+    private val p = QuickLayout.create(1080,2400,6,100L,false,0)
     @Test fun central() {
         val r = Zone.decode(p.zone).area!!
         assertEquals(1080,r.a.x+r.b.x)
@@ -26,17 +26,23 @@ class QuickLayoutTest {
     @Test fun presets() {
         assertEquals(listOf(40L,100L,150L),QuickLayout.speeds)
         assertEquals(50L,p.tapDurationMs)
-        assertEquals(0,p.pauseEvery)
+        assertEquals(10,QuickLayout.DEFAULT_COUNT)
     }
     @Test fun upgradeQuick() {
-        assertEquals(p,QuickLayout.migrate(p.copy(tapDurationMs=20,pauseEvery=1000)))
+        assertEquals(p,QuickLayout.migrate(p.copy(tapDurationMs=20),1000,2))
     }
     @Test fun upgradeImported() {
-        assertEquals(p.copy(id="restored"),QuickLayout.migrate(p.copy(id="restored",tapDurationMs=20,pauseEvery=1000)))
+        assertEquals(p.copy(id="restored"),QuickLayout.migrate(p.copy(id="restored",tapDurationMs=20),1000,2))
     }
     @Test fun preservesCustom() {
-        val custom = p.copy(id="advanced",name="Otro",tapDurationMs=20,pauseEvery=1000)
-        assertEquals(custom,QuickLayout.migrate(custom))
+        val custom = p.copy(id="advanced",name="Otro",tapDurationMs=20)
+        assertEquals(custom,QuickLayout.migrate(custom,1000))
+    }
+    @Test fun actualizaSoloLaCuadriculaAntigua() {
+        assertEquals(10,QuickLayout.migrate(p,0).points.size)
+        assertEquals(p,QuickLayout.migrate(p,0,2))
+        val moved = p.copy(points=p.points.reversed())
+        assertEquals(moved,QuickLayout.migrate(moved,0))
     }
     @Test fun perPoint() {
         val changed = QuickLayout.setInterval(p,1,150)
@@ -51,4 +57,12 @@ class QuickLayoutTest {
     }
     @Test(expected=IllegalArgumentException::class)
     fun invalidSpeed() { QuickLayout.setInterval(p,0,50L) }
+
+    @Test fun duracionCompartidaConElMotor() {
+        assertEquals(50L,p.copy(intervalMs=40).effectiveDuration())
+        assertTrue(p.copy(intervalMs=40).timingSummary().contains("146 ms"))
+        assertTrue(p.copy(intervalMs=100).timingSummary().contains("146 ms"))
+        assertEquals(20L,p.copy(intervalMs=40,sequential=false).effectiveDuration())
+        assertTrue(p.copy(intervalMs=150).timingSummary().contains("150 ms"))
+    }
 }

@@ -6,7 +6,7 @@ import pe.tikitiki.app.data.*
 import pe.tikitiki.app.overlay.*
 
 class QuickLayoutTest {
-    private val p = QuickLayout.create(1080,2400,6,100L,false)
+    private val p = QuickLayout.create(1080,2400,6,100L,false,0)
     @Test fun central() {
         val r = Zone.decode(p.zone).area!!
         assertEquals(1080,r.a.x+r.b.x)

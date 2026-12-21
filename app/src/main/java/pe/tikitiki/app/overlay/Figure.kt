@@ -19,20 +19,20 @@ enum class Figure(val symbol: String, val label: String, val minimum: Int) {
         val h = height-2*pad
         fun point(x:Double,y:Double) = XY(left+pad+(x*w).roundToInt(),top+pad+(y*h).roundToInt())
         val result = when (this) {
-            GRID -> {
-                val cols = ceil(sqrt(count.toDouble())).toInt()
-                val rows = (count+cols-1)/cols
-                List(count) { i ->
-                    val row = i/cols
-                    val n = min(cols,count-row*cols)
-                    XY(left+width*(2*(i%cols)+1)/(2*n),top+height*(2*row+1)/(2*rows))
-                }
-            }
+            GRID -> (1..count).map { rows -> grid(rect,count,rows) }
+                .filter { pts -> zone.accepts(pts,diameter) && pts.all {
+                    it.x in left+pad..left+width-pad && it.y in top+pad..top+height-pad
+                } }
+                .maxByOrNull { pts ->
+                    pts.indices.drop(1).minOfOrNull { i ->
+                        (0 until i).minOf { pts[it].distance(pts[i]) }
+                    } ?: 0.0
+                } ?: return null
             CIRCLE -> List(count) { i ->
                 val angle = 2*PI*i/count
                 val radius = min(w,h)/2.0
-                XY(left+width/2+(radius*sin(angle)).roundToInt(),
-                    top+height/2-(radius*cos(angle)).roundToInt())
+                XY((left+width/2.0+radius*sin(angle)).roundToInt(),
+                    (top+height/2.0-radius*cos(angle)).roundToInt())
             }
             else -> {
                 val vertices = when (this) {
@@ -49,15 +49,24 @@ enum class Figure(val symbol: String, val label: String, val minimum: Int) {
                 vertices.flatMapIndexed { i,a ->
                     val b = next(i)
                     List(segments[i]) { j ->
-                        XY(a.x+(b.x-a.x)*j/segments[i],a.y+(b.y-a.y)*j/segments[i])
+                        XY((a.x+(b.x-a.x)*j.toDouble()/segments[i]).roundToInt(),
+                            (a.y+(b.y-a.y)*j.toDouble()/segments[i]).roundToInt())
                     }
                 }
             }
         }
-        return result.takeIf { pts -> pts.indices.all { i ->
-            val p = pts[i]
-            zone.allows(p) && p.x in left+pad..left+width-pad && p.y in top+pad..top+height-pad &&
-                (0 until i).all { j -> pts[j].distance(p) >= diameter+2 }
-        } }
+        return result.takeIf { zone.accepts(it,diameter) }
+    }
+
+    companion object {
+        fun grid(rect: Shape, count: Int, rows: Int): List<XY> {
+            val width = abs(rect.a.x-rect.b.x)
+            val height = abs(rect.a.y-rect.b.y)
+            return (0 until rows).flatMap { row ->
+                val n = count/rows + if (row < count%rows) 1 else 0
+                List(n) { col -> XY(min(rect.a.x,rect.b.x)+width*(2*col+1)/(2*n),
+                    min(rect.a.y,rect.b.y)+height*(2*row+1)/(2*rows)) }
+            }
+        }
     }
 }

@@ -29,4 +29,16 @@ class BackupTest {
         ProfileStore.recoverPrevious()
         assertEquals(before,ProfileStore.profiles.value)
     }
+
+    @Test fun conservaManualYDimensiones() {
+        val source = p.copy(manual=true,screenWidth=201,screenHeight=201)
+        assertEquals(source,round(source).copy(id=p.id))
+    }
+    @Test fun recuperaAunqueFalleUnaEntrada() {
+        val raw = "[{},${p.toJson()},null]"
+        assertEquals(listOf(p),ProfileStore.decodeProfiles(raw))
+        assertNull(ProfileStore.decodeProfiles("[{}]"))
+        assertNull(ProfileStore.decodeProfiles("incompleto"))
+        assertEquals(emptyList<Profile>(),ProfileStore.decodeProfiles("[]"))
+    }
 }

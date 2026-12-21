@@ -351,4 +351,28 @@ class EngineTest {
         scheduler.advanceUntilIdle()
         assertEquals(1L, state.taps)
     }
+
+    @Test fun separaPreparacionYConfirmacion() {
+        start(profile.copy(stopValue=1),object : ClickEngine.TapDispatcher {
+            override suspend fun prepare(): Boolean {
+                assertEquals(ClickEngine.Phase.PREPARING,state.phase)
+                kotlinx.coroutines.delay(175)
+                return true
+            }
+            override fun tap(points: List<Point>, durationMs: Long, onResult: (Boolean)->Unit): Boolean {
+                assertEquals(ClickEngine.Phase.RUNNING,state.phase)
+                onResult(true)
+                return true
+            }
+        })
+        scheduler.advanceUntilIdle()
+        assertEquals(175L,state.firstConfirmationMs!!)
+    }
+    @Test fun estadisticasAcotadas() {
+        val window = pe.tikitiki.app.engine.TimingWindow()
+        repeat(200) { window.add(it*100L) }
+        assertTrue(window.summary().contains("10.00 gestos/s · 128 intervalos"))
+        window.reset()
+        assertEquals("Sin intervalos medidos",window.summary())
+    }
 }

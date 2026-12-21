@@ -67,3 +67,9 @@ Muchas apps y redes sociales prohíben la interacción automatizada en sus térm
 ### Rotación de figuras
 
 Inicio rápido usa diez puntos por defecto. Al iniciar desde la cuadrícula rápida se activa la siguiente figura válida. La pausa es manual desde el panel. Con tres o más puntos en una figura dentro de una zona rectangular, el panel alterna figuras cada 200 contactos confirmados por Android. Omite las que se superponen al panel o no caben. Arrastra un punto para pasar a manual y pulsa el botón M para volver a las figuras. El contador de la sesión se conserva.
+
+### Versión de prueba 2.5.0
+
+El panel muestra la preparación antes de enviar gestos. El diagnóstico mide la primera confirmación desde que termina la cuenta atrás y calcula los intervalos entre confirmaciones de Android. Se conservan hasta 128 muestras desde la última reanudación. La duración y el margen de seguridad pueden limitar la frecuencia efectiva. Por ejemplo, con 50 ms de contacto y 64 ms de margen, 40 y 100 ms solicitados pueden resultar en la misma frecuencia.
+
+La cuadrícula evalúa diferentes cantidades de filas. El motor comprueba el espacio del marcador y las exclusiones antes de iniciar. Las rotaciones automáticas no reescriben el perfil. Los puntos arrastrados conservan el modo manual. Los perfiles con dimensiones de referencia adaptan puntos y zonas a la pantalla. Revisa los perfiles antiguos sin dimensiones antes de usarlos en otra pantalla.

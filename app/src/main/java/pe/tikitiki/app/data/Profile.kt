@@ -32,7 +32,24 @@ data class Profile(
     /** Número de toques o de minutos, según [stopMode]. */
     val stopValue: Int = 100,
     val startDelaySec: Int = 3,
+    val manual: Boolean = false,
+    val screenWidth: Int = 0,
+    val screenHeight: Int = 0,
 ) {
+    // Conservar la referencia original hasta que se confirme una edición.
+    fun onScreen(w: Int, h: Int): Profile {
+        if (w < 2 || h < 2 || (screenWidth == w && screenHeight == h)) return this
+        if (screenWidth < 2 || screenHeight < 2) return copy(screenWidth=w,screenHeight=h)
+        fun x(v: Int) = kotlin.math.round(v.toDouble()*(w-1)/(screenWidth-1)).toInt()
+        fun y(v: Int) = kotlin.math.round(v.toDouble()*(h-1)/(screenHeight-1)).toInt()
+        fun scale(s: pe.tikitiki.app.overlay.Shape) = s.copy(pts=s.pts.map {
+            pe.tikitiki.app.overlay.XY(x(it.x),y(it.y))
+        })
+        val z = pe.tikitiki.app.overlay.Zone.decode(zone)
+        return copy(screenWidth=w,screenHeight=h,points=points.map { it.copy(x=x(it.x),y=y(it.y)) },
+            zone=z.copy(area=z.area?.let(::scale),holes=z.holes.map(::scale)).encode())
+    }
+
     fun stopLabel() = when (stopMode) {
         StopMode.AFTER_TAPS -> "Fin: $stopValue intentos"
         StopMode.AFTER_MINUTES -> "Fin: $stopValue min"
@@ -50,6 +67,9 @@ data class Profile(
         put("id", id)
         put("name", name)
         put("quickDefaults", 2)
+        put("manual",manual)
+        put("screenWidth",screenWidth)
+        put("screenHeight",screenHeight)
         put("markerSize", markerSize)
         put("opacity", opacity)
         put("numbered", numbered)
@@ -90,6 +110,9 @@ data class Profile(
             }
             val profile = Profile(
                 id = o.getString("id"),
+                manual = o.optBoolean("manual",false),
+                screenWidth = o.optInt("screenWidth",0),
+                screenHeight = o.optInt("screenHeight",0),
                 name = o.optString("name", "Mi perfil"),
                 points = pts,
                 markerSize = o.optInt("markerSize", 36).coerceIn(28, 52),

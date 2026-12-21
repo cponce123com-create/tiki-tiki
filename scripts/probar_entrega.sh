@@ -23,8 +23,8 @@ lines = open("received.log").read().splitlines()
 received = [line for line in lines if line.startswith("UP ")]
 triangle6 = [(360,462),(477,640),(594,818),(360,818),(126,818),(243,640)]
 diamond6 = [(360,462),(477,551),(594,640),(477,729),(360,818),(126,640)]
-triangle10 = [(360,462),(438,580),(516,699),(594,818),(477,818),
-              (360,818),(243,818),(126,818),(204,700),(282,581)]
+triangle10 = [(360,462),(438,581),(516,699),(594,818),(477,818),
+              (360,818),(243,818),(126,818),(204,699),(282,581)]
 expected = [f"UP {x} {y}" for x,y in
             triangle6*13 + diamond6 + triangle10*20 + [(360,462),(438,521)]]
 assert received == expected, received

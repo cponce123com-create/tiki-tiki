@@ -41,6 +41,8 @@ object ProfileBackup {
             val obj = data.getJSONObject(i)
             require(obj.getJSONArray("points").length() in 1..Profile.MAX_POINTS)
             val p = Profile.fromJson(obj)
+            require((p.screenWidth == 0 && p.screenHeight == 0) ||
+                (p.screenWidth in 2..32768 && p.screenHeight in 2..32768))
             require(p.name.isNotBlank() && p.name.length <= 256)
             require(p.intervalMs in 40L..60000L && p.tapDurationMs in 1L..60000L)
             require(p.stopValue in 1..1000000 && p.startDelaySec in 0..60)

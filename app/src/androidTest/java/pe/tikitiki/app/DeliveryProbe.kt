@@ -76,6 +76,7 @@ class DeliveryProbe : Instrumentation() {
             val rotated = ClickEngine.state.value
             runOnMainSync { panel.hide() }
             check(rotated.taps == 202L && rotated.reason == ClickEngine.Reason.LIMIT) { rotated.report() }
+            check(ProfileStore.get(ten.id) == ten) { "La rotación alteró el perfil original" }
             "DELIVERY_OK"
         }.getOrElse { it.stackTraceToString() }
         finish(0,Bundle().apply { putString("stream",result) })

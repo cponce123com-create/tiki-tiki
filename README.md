@@ -91,3 +91,9 @@ Antes de publicar en Play, validar en Android 16 y en un dispositivo físico, re
 ### 2.7.1 · Acceso directo a TikTok
 
 Solo se consulta com.zhiliaoapp.musically. No se genera una lista de aplicaciones. Los eventos de cambio de ventana permiten detectar la salida de TikTok sin leer el contenido de las ventanas. La zona de prueba propia sigue disponible. Se espera una ventana de TikTok estable antes de añadir el panel. Si Android bloquea la apertura, abre TikTok manualmente en 30 segundos. Si la espera vence, vuelve a intentarlo. Los gestos solo empiezan al pulsar ▶. Al salir de TikTok se cierra la sesión. La desconexión automática de Accesibilidad sigue activada por defecto en Herramientas.
+
+### 2.7.2 · LIVE izquierda
+
+La zona rápida va del 2 al 67 % del ancho y del 33 al 67 % del alto. El tercio derecho queda libre de puntos automáticos. Se reubica la cuadrícula rápida centrada original y se respetan los perfiles manuales y personalizados. Las plantillas y las copias importadas pueden conservar posiciones anteriores. Revisa la zona antes de iniciar si cambia la disposición del LIVE.
+
+En Inicio se puede abrir la ficha del sistema para revisar las restricciones. Android controla la instalación y el acceso a Accesibilidad. El acceso directo no concede permisos ni modifica los ajustes.

@@ -110,6 +110,7 @@ fun QuickCard(saved: Profile?, enabled: Boolean, open: (Profile) -> Unit, permis
         val mode = when {
             count < 3 -> "Las figuras necesitan tres puntos"
             chosen.manual -> "Manual · pulsa M en el panel para activar figuras"
+            chosen.name == "LIVE izquierda" && chosen.zone == quick.zone -> "LIVE izquierda · Figuras cada 200 toques"
             else -> "Figuras cada 200 toques"
         }
         Button(onClick={

@@ -225,6 +225,15 @@ private fun PermissionCard(ok: Boolean, onOpen: () -> Unit, enabledInSettings: B
                     Step(1, "Toca \"Activar permiso\"")
                     Step(2, "Busca Tiki-Tiki en la lista (a veces está en \"Apps instaladas\")")
                     Step(3, "Actívalo y vuelve aquí")
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    Text("Si Android indica «Configuración restringida», revisa la ficha de Tiki-Tiki. Autoriza el acceso solo si confías en esta instalación.")
+                    TextButton(onClick = {
+                        val details = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.fromParts("package",context.packageName,null))
+                        runCatching { context.startActivity(details) }.onFailure {
+                            android.widget.Toast.makeText(context,"Abre Ajustes → Aplicaciones → Tiki-Tiki",android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }) { Text("Abrir ficha de Tiki-Tiki") }
                 }
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = onOpen, modifier = Modifier.fillMaxWidth().height(52.dp)) {

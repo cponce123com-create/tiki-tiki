@@ -26,12 +26,13 @@ grep -q AUTO_OFF_OK probe.log
 python3 - <<'PY'
 lines = open("received.log").read().splitlines()
 received = [line for line in lines if line.startswith("UP ")]
-triangle6 = [(360,462),(477,640),(594,818),(360,818),(126,818),(243,640)]
-diamond6 = [(360,462),(477,551),(594,640),(477,729),(360,818),(126,640)]
-triangle10 = [(360,462),(438,581),(516,699),(594,818),(477,818),
-              (360,818),(243,818),(126,818),(204,699),(282,581)]
+triangle6 = [(248,462),(345,640),(442,818),(248,818),(54,818),(151,640)]
+diamond6 = [(248,462),(345,551),(442,640),(345,729),(248,818),(54,640)]
+triangle10 = [(248,462),(297,551),(345,640),(394,729),(442,818),
+              (313,818),(183,818),(54,818),(119,699),(183,581)]
 expected = [f"UP {x} {y}" for x,y in
-            triangle6*13 + diamond6 + (triangle10*20 + [(360,462),(438,521)])*2]
+            triangle6*13 + diamond6 + (triangle10*20 + [(248,462),(313,521)])*2]
+assert all(int(line.split()[1]) + 38 <= 482 for line in received)
 assert received == expected, received
 assert lines.count("CLICK") == 488, lines
 print("488/488 clics recibidos, incluidos el inicio y la rotación tras 200 contactos")

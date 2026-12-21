@@ -26,8 +26,8 @@ diamond6 = [(360,462),(477,551),(594,640),(477,729),(360,818),(126,640)]
 triangle10 = [(360,462),(438,581),(516,699),(594,818),(477,818),
               (360,818),(243,818),(126,818),(204,699),(282,581)]
 expected = [f"UP {x} {y}" for x,y in
-            triangle6*13 + diamond6 + triangle10*20 + [(360,462),(438,521)]]
+            triangle6*13 + diamond6 + (triangle10*20 + [(360,462),(438,521)])*2]
 assert received == expected, received
-assert lines.count("CLICK") == 286, lines
-print("286/286 clics recibidos, incluidos el inicio y la rotación tras 200 contactos")
+assert lines.count("CLICK") == 488, lines
+print("488/488 clics recibidos, incluidos el inicio y la rotación tras 200 contactos")
 PY

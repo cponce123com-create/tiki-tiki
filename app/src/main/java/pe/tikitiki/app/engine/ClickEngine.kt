@@ -233,8 +233,9 @@ object ClickEngine {
                     if (profile.sequential) {
                         // El primer clic tras cambiar las ventanas puede quedar en cola
                         // mientras la aplicación receptora recupera el foco.
+                        val late = (clock()-now-duration).coerceIn(0L,100L)
                         val rest = if (stats.completed == 1L && intervals.min() <= 150L)
-                            300L else Profile.REST_MS
+                            300L else Profile.REST_MS + late
                         ready = maxOf(ready, clock() + rest)
                     }
                     if (stats.attempts >= max) reason = Reason.LIMIT

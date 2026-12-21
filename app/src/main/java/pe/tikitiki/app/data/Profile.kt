@@ -110,7 +110,7 @@ data class Profile(
     companion object {
         fun templateStop(isTest: Boolean) = if (isTest) StopMode.AFTER_TAPS else StopMode.NEVER
 
-        const val REST_MS = 64L
+        const val REST_MS = 96L
         const val MIN_INTERVAL_MS = 40L
         const val MAX_INTERVAL_MS = 60_000L
         const val DEFAULT_INTERVAL_MS = 100L

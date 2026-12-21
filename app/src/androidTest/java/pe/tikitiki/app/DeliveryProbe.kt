@@ -63,20 +63,22 @@ class DeliveryProbe : Instrumentation() {
             check(end.completed == 12L && end.reason == ClickEngine.Reason.LIMIT) { end.report() }
             val ten = QuickLayout.create(720,1280,QuickLayout.DEFAULT_COUNT,100L,false)
                 .copy(stopMode=StopMode.AFTER_TAPS,stopValue=202)
-            runOnMainSync {
-                ProfileStore.save(ten)
-                panel.show(ten)
+            repeat(2) {
+                runOnMainSync {
+                    ProfileStore.save(ten)
+                    panel.show(ten)
+                }
+                SystemClock.sleep(1200)
+                runOnMainSync { panel.togglePlay() }
+                val deadline = SystemClock.uptimeMillis()+65000
+                while (ClickEngine.state.value.isActive && SystemClock.uptimeMillis()<deadline)
+                    SystemClock.sleep(100)
+                SystemClock.sleep(500)
+                val rotated = ClickEngine.state.value
+                runOnMainSync { panel.hide() }
+                check(rotated.taps == 202L && rotated.reason == ClickEngine.Reason.LIMIT) { rotated.report() }
+                check(ProfileStore.get(ten.id) == ten) { "La rotación alteró el perfil original" }
             }
-            SystemClock.sleep(1200)
-            runOnMainSync { panel.togglePlay() }
-            val deadline = SystemClock.uptimeMillis()+65000
-            while (ClickEngine.state.value.isActive && SystemClock.uptimeMillis()<deadline)
-                SystemClock.sleep(100)
-            SystemClock.sleep(500)
-            val rotated = ClickEngine.state.value
-            runOnMainSync { panel.hide() }
-            check(rotated.taps == 202L && rotated.reason == ClickEngine.Reason.LIMIT) { rotated.report() }
-            check(ProfileStore.get(ten.id) == ten) { "La rotación alteró el perfil original" }
             "DELIVERY_OK"
         }.getOrElse { it.stackTraceToString() }
         finish(0,Bundle().apply { putString("stream",result) })

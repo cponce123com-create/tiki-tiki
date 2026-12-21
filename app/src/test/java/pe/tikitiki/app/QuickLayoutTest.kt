@@ -60,8 +60,8 @@ class QuickLayoutTest {
 
     @Test fun duracionCompartidaConElMotor() {
         assertEquals(50L,p.copy(intervalMs=40).effectiveDuration())
-        assertTrue(p.copy(intervalMs=40).timingSummary().contains("114 ms"))
-        assertTrue(p.copy(intervalMs=100).timingSummary().contains("114 ms"))
+        assertTrue(p.copy(intervalMs=40).timingSummary().contains("146 ms"))
+        assertTrue(p.copy(intervalMs=100).timingSummary().contains("146 ms"))
         assertEquals(20L,p.copy(intervalMs=40,sequential=false).effectiveDuration())
         assertTrue(p.copy(intervalMs=150).timingSummary().contains("150 ms"))
     }

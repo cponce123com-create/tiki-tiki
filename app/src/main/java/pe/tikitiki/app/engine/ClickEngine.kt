@@ -53,7 +53,8 @@ object ClickEngine {
     }
 
     private var wakePause = CompletableDeferred<Unit>()
-    private var resumeGate: CompletableDeferred<List<Point>>? = null
+    private data class Resume(val points: List<Point>, val timing: Profile?)
+    private var resumeGate: CompletableDeferred<Resume>? = null
     private var count = 0
     var onFinished: ((State) -> Unit)? = null
 
@@ -61,8 +62,8 @@ object ClickEngine {
         if (current.value.phase == Phase.RUNNING) wakePause.complete(Unit)
     }
 
-    fun resume(points: List<Point>): Boolean =
-        points.size == count && resumeGate?.complete(points.toList()) == true
+    fun resume(points: List<Point>, timing: Profile? = null): Boolean =
+        points.size == count && resumeGate?.complete(Resume(points.toList(),timing)) == true
 
     private fun finish(reason: Reason) {
         resumeGate = null
@@ -89,7 +90,8 @@ object ClickEngine {
         val interval = profile.pauseEvery.takeIf { it > 0 }?.toLong() ?: Long.MAX_VALUE
         var checkpoint = interval
         val intervals = LongArray(n) { profile.intervalFor(it) }
-        val duration = profile.tapDurationMs.coerceIn(1, intervals.min() / 2)
+        var common = profile.sameInterval
+        var duration = profile.tapDurationMs.coerceIn(1, intervals.min() / 2)
         var stats = State(Phase.COUNTDOWN, profile.startDelaySec, profile.id, profile.sequential,
             limit = profile.stopValue.takeIf { profile.stopMode == StopMode.AFTER_TAPS })
         current.value = stats
@@ -120,10 +122,18 @@ object ClickEngine {
                     if (stats.attempts >= checkpoint || wakePause.isCompleted) {
                         val scheduled = stats.attempts >= checkpoint
                         if (scheduled) checkpoint += interval
-                        val gate = CompletableDeferred<List<Point>>()
+                        val gate = CompletableDeferred<Resume>()
                         resumeGate = gate
                         current.value = stats.copy(phase = Phase.PAUSED, reason = if (scheduled) Reason.CHECKPOINT else Reason.USER_PAUSE)
-                        activePoints = gate.await()
+                        val updated = gate.await()
+                        activePoints = updated.points
+                        updated.timing?.let { timing ->
+                            common = timing.sameInterval
+                            for (i in intervals.indices) intervals[i] = timing.intervalFor(i)
+                            duration = profile.tapDurationMs.coerceIn(1,intervals.min()/2)
+                            next.fill(clock())
+                            ready = clock()
+                        }
                         resumeGate = null
                         wakePause = CompletableDeferred()
                         if (deadline != Long.MAX_VALUE) deadline += clock() - now
@@ -151,7 +161,7 @@ object ClickEngine {
                         }
                         if (stats.attempts + batch.size >= minOf(max, checkpoint)) break
                     }
-                    ready = now + if (profile.sequential && profile.sameInterval)
+                    ready = now + if (profile.sequential && common)
                         intervals[0] else Profile.MIN_INTERVAL_MS
                     val result = CompletableDeferred<Boolean>()
                     val accepted = try {

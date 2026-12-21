@@ -111,7 +111,7 @@ fun HomeScreen(
                 ExtendedFloatingActionButton(
                     onClick = onNew,
                     icon = { Icon(Icons.Filled.Add, null) },
-                    text = { Text("Nuevo perfil") },
+                    text = { Text("Avanzado") },
                 )
             }
         },
@@ -125,11 +125,12 @@ fun HomeScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item { LibraryCard(profiles,onTemplate,onTest) }
+            item { QuickCard(profiles.find { it.id == pe.tikitiki.app.data.QuickLayout.ID },permissionOk,onStart,onOpenPermission) }
             item { PermissionCard(permissionOk, onOpenPermission) }
 
+            item { LibraryCard(profiles,onTemplate,onTest) }
             if (profiles.isEmpty()) {
-                item { EmptyState(onNew) }
+                item { TextButton(onClick=onNew) { Text("Crear perfil avanzado") } }
             } else {
                 item {
                     Text(

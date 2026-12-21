@@ -247,4 +247,18 @@ class EngineTest {
         assertEquals(2L,state.attempts)
         assertEquals(ClickEngine.Reason.NOT_READY,state.reason)
     }
+
+    @Test fun cambiaRitmoAlReanudar() {
+        val times = mutableListOf<Long>()
+        start(profile.copy(pauseEvery=3,stopValue=5)) { _,_,done ->
+            times.add(scheduler.currentTime)
+            done(true)
+            true
+        }
+        scheduler.advanceUntilIdle()
+        assertTrue(ClickEngine.resume(points,profile.copy(intervalMs=150)))
+        scheduler.advanceUntilIdle()
+        assertEquals(5L,state.taps)
+        assertEquals(150L,times.last()-times[3])
+    }
 }

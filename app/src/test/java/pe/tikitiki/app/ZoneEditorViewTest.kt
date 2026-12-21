@@ -51,7 +51,9 @@ class ZoneEditorViewTest {
 
     @Test fun rectanguloArrastradoSobrePunto() {
         tool("Rectángulo"); drag(150,150,300,350); tool("Guardar")
-        assertEquals("R150,150;300,350",saved?.encode())
+        assertNull(saved)
+        tool("Rectángulo"); drag(130,130,300,350); tool("Guardar")
+        assertEquals("R130,130;300,350",saved?.encode())
     }
     @Test fun rectanguloDosToques() {
         tool("Rectángulo"); tap(300,300); tap(50,50); tool("Guardar")

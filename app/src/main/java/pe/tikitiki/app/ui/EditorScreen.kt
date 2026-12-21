@@ -70,8 +70,10 @@ fun EditorScreen(
     onSave: (Profile) -> Unit,
     onBack: () -> Unit,
 ) {
-    val base = remember(initial) { initial ?: Profile(name = "") }
     val metrics = LocalContext.current.resources.displayMetrics
+    val base = remember(initial,metrics.widthPixels,metrics.heightPixels) {
+        (initial ?: Profile(name = "")).onScreen(metrics.widthPixels,metrics.heightPixels)
+    }
 
     var name by rememberSaveable { mutableStateOf(base.name) }
     var count by rememberSaveable { mutableIntStateOf(base.points.size.coerceIn(1, Profile.MAX_POINTS)) }
@@ -109,7 +111,7 @@ fun EditorScreen(
         }
         return base.copy(
             name = name.trim().ifEmpty { "Perfil ${count} puntos" },
-            points = points, zone = zone, markerSize = markerSize, opacity = opacity,
+            manual = base.manual || centers.isNotEmpty(), points = points, zone = zone, markerSize = markerSize, opacity = opacity,
             numbered = numbered, ring = ring, compact = compact,
             sequential = sequential,
             sameInterval = sameInterval,
@@ -134,7 +136,7 @@ fun EditorScreen(
                         zone = selected.encode()
                         centers = positions.flatMap { listOf(it.x,it.y) }.toIntArray()
                         editingZone = false
-                    }, { editingZone = false })
+                    }, { editingZone = false }, (markerSize*metrics.density+0.5f).toInt())
             }
         )
         return
@@ -298,6 +300,7 @@ fun EditorScreen(
 
             // ── Duración del toque ──
             Section("Duración de cada toque", "Corto funciona para casi todo. Largo sirve para botones que piden mantener.") {
+                Text(build().timingSummary(),style=MaterialTheme.typography.bodySmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DURATION_PRESETS.forEach { (label, ms) ->
                         FilterChip(

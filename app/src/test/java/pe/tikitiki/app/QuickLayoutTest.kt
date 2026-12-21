@@ -6,7 +6,7 @@ import pe.tikitiki.app.data.*
 import pe.tikitiki.app.overlay.*
 
 class QuickLayoutTest {
-    private val p = QuickLayout.create(1080,2400,6,100L,false)
+    private val p = QuickLayout.create(1080,2400,6,100L,false,0)
     @Test fun central() {
         val r = Zone.decode(p.zone).area!!
         assertEquals(1080,r.a.x+r.b.x)
@@ -57,4 +57,12 @@ class QuickLayoutTest {
     }
     @Test(expected=IllegalArgumentException::class)
     fun invalidSpeed() { QuickLayout.setInterval(p,0,50L) }
+
+    @Test fun duracionCompartidaConElMotor() {
+        assertEquals(50L,p.copy(intervalMs=40).effectiveDuration())
+        assertTrue(p.copy(intervalMs=40).timingSummary().contains("146 ms"))
+        assertTrue(p.copy(intervalMs=100).timingSummary().contains("146 ms"))
+        assertEquals(20L,p.copy(intervalMs=40,sequential=false).effectiveDuration())
+        assertTrue(p.copy(intervalMs=150).timingSummary().contains("150 ms"))
+    }
 }

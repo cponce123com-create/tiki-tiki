@@ -23,9 +23,36 @@ fun QuickCard(saved: Profile?, enabled: Boolean, open: (Profile) -> Unit, permis
     var count by rememberSaveable { mutableIntStateOf(saved?.points?.size?.coerceIn(1,10) ?: QuickLayout.DEFAULT_COUNT) }
     var speed by rememberSaveable { mutableLongStateOf(saved?.intervalMs?.takeIf { it in QuickLayout.speeds } ?: 100L) }
     var varied by rememberSaveable { mutableStateOf(saved?.sameInterval == false) }
-    val quick = QuickLayout.create(metrics.widthPixels,metrics.heightPixels,count,speed,varied && count>1)
-    val chosen = saved?.takeIf { it.points.size==count && it.intervalMs==speed &&
-        it.sameInterval==quick.sameInterval && it.zone==quick.zone } ?: quick
+    val quick = remember(metrics.widthPixels,metrics.heightPixels,metrics.density,count,speed,varied) {
+        QuickLayout.create(metrics.widthPixels,metrics.heightPixels,count,speed,varied && count>1,
+            (38*metrics.density+0.5f).toInt())
+    }
+    val existing = saved?.onScreen(metrics.widthPixels,metrics.heightPixels)?.takeIf { it.points.size==count }
+    val chosen = when {
+        existing == null -> quick
+        existing.manual && (existing.intervalMs != speed || existing.sameInterval != quick.sameInterval) ->
+            existing.copy(intervalMs=speed,sameInterval=quick.sameInterval,points=existing.points.mapIndexed { i,p ->
+                p.copy(intervalMs=quick.points[i].intervalMs)
+            })
+        existing.manual -> existing
+        existing.intervalMs == speed && existing.sameInterval == quick.sameInterval -> {
+            val layout = runCatching { pe.tikitiki.app.overlay.Zone.decode(existing.zone) }.getOrNull()
+            val centers = existing.points.map { pe.tikitiki.app.overlay.XY(it.x,it.y) }
+            val diameter = (existing.markerSize*metrics.density+0.5f).toInt()
+            val recognized = layout != null && pe.tikitiki.app.overlay.Figure.entries.any {
+                it.positions(layout,count,diameter) == centers
+            }
+            // Distinguir cuadrículas antiguas de ediciones manuales sin metadatos.
+            val old = QuickLayout.create(metrics.widthPixels,metrics.heightPixels,count,speed,varied,0)
+            when {
+                recognized -> existing
+                existing.zone == old.zone && existing.points.map { it.x to it.y } == old.points.map { it.x to it.y } ->
+                    existing.copy(points=quick.points.mapIndexed { i,p -> p.copy(intervalMs=existing.points[i].intervalMs) })
+                else -> existing.copy(manual=true)
+            }
+        }
+        else -> quick
+    }
     val mint = Color(0xFF67EADD)
     val muted = Color(0xFFB5C9D9)
     val shape = RoundedCornerShape(24.dp)
@@ -52,7 +79,13 @@ fun QuickCard(saved: Profile?, enabled: Boolean, open: (Profile) -> Unit, permis
             Switch(checked=varied,onCheckedChange={ varied=it },colors=SwitchDefaults.colors(checkedTrackColor=mint,checkedThumbColor=Color(0xFF112B39)))
         }
         if (varied && count>1) Text(chosen.points.map { it.intervalMs }.joinToString(" · ")+" ms",color=mint)
-        Text("Figuras cada 200 toques · Pausa desde el panel\nToca un número para ajustar su intervalo.",color=muted,fontSize=13.sp,lineHeight=19.sp)
+        Text(chosen.timingSummary(),color=muted,fontSize=13.sp)
+        val mode = when {
+            count < 3 -> "Las figuras necesitan tres puntos"
+            chosen.manual -> "Manual · pulsa M en el panel para activar figuras"
+            else -> "Figuras cada 200 toques"
+        }
+        Text("$mode\nPausa desde el panel · Toca un número para ajustar su intervalo.",color=muted,fontSize=13.sp,lineHeight=19.sp)
         Button(onClick={
             if (!enabled) permission() else {
                 ProfileStore.save(chosen)

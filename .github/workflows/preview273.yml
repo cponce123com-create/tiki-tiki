@@ -1,0 +1,23 @@
+name: Publicar APK de prueba 2.7.3
+on:
+  push:
+    branches: [dist/preview-273]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50828684008
+          name: tiki-tiki-apk
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          echo '6b620b54039dc31a5356e82854a545c7489c5cca0931eb6b574c08088ebd1760  tiki-tiki.apk' | sha256sum -c -
+          mv tiki-tiki.apk Tiki273.apk
+          gh release create v2.7.3-preview Tiki273.apk --repo "$GITHUB_REPOSITORY" --target d9387668a013dae70556726b213128684f83e183 --prerelease --title 'Tiki-Tiki 2.7.3 Preview' --notes 'APK de prueba del PR #23. Prueba en Android 14 con 490 de 490 clics recibidos. Detener conserva el panel y Accesibilidad. Usa ✕ para cerrar. Accesibilidad se mantiene activa por defecto. Pruebas con receptor independiente en emulador. No usar sobre apps financieras. No se ha verificado la compatibilidad con Yape. SHA-256 6b620b54039dc31a5356e82854a545c7489c5cca0931eb6b574c08088ebd1760'

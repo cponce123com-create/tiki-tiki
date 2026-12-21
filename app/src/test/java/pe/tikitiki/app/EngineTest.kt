@@ -395,4 +395,36 @@ class EngineTest {
         scheduler.advanceUntilIdle()
         assertEquals(3L,state.taps)
     }
+
+    @Test fun progresoDelCiclo() {
+        listOf(0L to 0, 1L to 1, 199L to 199, 200L to 200, 201L to 1, 400L to 200,
+            10000000001L to 1).forEach { (taps,expected) ->
+            assertEquals(expected,ClickEngine.State(taps=taps).cycleProgress)
+        }
+    }
+
+    @Test fun limitaCalculosYReiniciaMuestras() {
+        val window = pe.tikitiki.app.engine.TimingWindow()
+        var summaries = 0
+        repeat(1000) {
+            window.add(40L*it)
+            if (window.due()) {
+                window.summary()
+                summaries++
+            }
+        }
+        assertEquals(20,summaries)
+        window.reset()
+        window.add(50000)
+        assertFalse(window.due())
+        window.add(50250)
+        assertTrue(window.due())
+        assertTrue(window.summary().contains("4.00 gestos/s"))
+    }
+
+    @Test fun cierreIncluyeUltimosIntervalos() {
+        start(profile.copy(stopValue=5)) { _,_,done -> done(true); true }
+        scheduler.advanceUntilIdle()
+        assertTrue(state.timing.contains("4 intervalos"))
+    }
 }

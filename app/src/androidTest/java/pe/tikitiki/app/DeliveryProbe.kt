@@ -52,6 +52,8 @@ class DeliveryProbe : Instrumentation() {
             runOnMainSync {
                 val before = ClickEngine.state.value
                 check(before.completed == 6L && before.phase == ClickEngine.Phase.RUNNING)
+                check(panel.visibleStopButton != null)
+                check((panel.visibleCycle ?: 0) in 1..6)
                 val control = checkNotNull(panel.visibleFigureButton)
                 check(control.performClick())
                 check(control.text.toString() == "◇") { control.contentDescription.toString() }
@@ -78,6 +80,21 @@ class DeliveryProbe : Instrumentation() {
                 runOnMainSync { panel.hide() }
                 check(rotated.taps == 202L && rotated.reason == ClickEngine.Reason.LIMIT) { rotated.report() }
                 check(ProfileStore.get(ten.id) == ten) { "La rotación alteró el perfil original" }
+            }
+            runOnMainSync {
+                val countdown = ten.copy(startDelaySec=10)
+                ProfileStore.save(countdown)
+                panel.show(countdown)
+            }
+            SystemClock.sleep(900)
+            runOnMainSync { panel.togglePlay() }
+            SystemClock.sleep(500)
+            runOnMainSync {
+                check(ClickEngine.state.value.phase == ClickEngine.Phase.COUNTDOWN)
+                check(checkNotNull(panel.visibleStopButton).performClick())
+                check(ClickEngine.state.value.phase == ClickEngine.Phase.IDLE)
+                check(ClickEngine.state.value.attempts == 0L)
+                panel.hide()
             }
             "DELIVERY_OK"
         }.getOrElse { it.stackTraceToString() }

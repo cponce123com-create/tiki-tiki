@@ -42,12 +42,17 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,7 +60,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -68,6 +72,7 @@ import pe.tikitiki.app.ui.theme.Success
 fun HomeScreen(
     profiles: List<Profile>,
     permissionOk: Boolean,
+    enabledInSettings: Boolean,
     onOpenPermission: () -> Unit,
     onNew: () -> Unit,
     onEdit: (Profile) -> Unit,
@@ -95,66 +100,77 @@ fun HomeScreen(
             }) { Text("Borrar historial") } }
         )
     }
-    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    var tab by rememberSaveable { mutableStateOf(0) }
+    val screens = rememberSaveableStateHolder()
+    val labels = listOf("Inicio","Perfiles","Herramientas")
+    val icons = listOf(Icons.Filled.TouchApp,Icons.Filled.Layers,Icons.Filled.Tune)
     var toDelete by remember { mutableStateOf<Profile?>(null) }
-
+    androidx.activity.compose.BackHandler(enabled = tab != 0) { tab = 0 }
     Scaffold(
-        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
-            LargeTopAppBar(
-                title = { Text("Tiki-Tiki", fontWeight = FontWeight.Black) },
-                scrollBehavior = scroll,
+            TopAppBar(
+                title = { Text(if (tab == 0) "Tiki-Tiki" else labels[tab], fontWeight = FontWeight.Bold) },
+                actions = {
+                    TextButton(onClick=onOpenPermission) {
+                        Icon(if (permissionOk) Icons.Filled.CheckCircle else Icons.Filled.Warning, null,
+                            Modifier.size(18.dp),tint=if (permissionOk) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.error)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (permissionOk) "Conectado" else if (enabledInSettings) "Reconectar" else "Activar permiso")
+                    }
+                }
             )
         },
-        floatingActionButton = {
-            if (profiles.isNotEmpty()) {
-                ExtendedFloatingActionButton(
-                    onClick = onNew,
-                    icon = { Icon(Icons.Filled.Add, null) },
-                    text = { Text("Avanzado") },
-                )
+        bottomBar = {
+            NavigationBar {
+                labels.forEachIndexed { i,label ->
+                    NavigationBarItem(selected=tab==i,onClick={ tab=i },
+                        icon={ Icon(icons[i],null) },label={ Text(label) })
+                }
             }
         },
+        floatingActionButton = {
+            if (tab == 1 && profiles.isNotEmpty()) ExtendedFloatingActionButton(
+                onClick=onNew,icon={ Icon(Icons.Filled.Add,null) },text={ Text("Nuevo perfil") })
+        }
     ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 16.dp, end = 16.dp,
-                top = padding.calculateTopPadding() + 4.dp,
-                bottom = padding.calculateBottomPadding() + 96.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item { QuickCard(profiles.find { it.id == pe.tikitiki.app.data.QuickLayout.ID },permissionOk,onStart,onOpenPermission) }
-            item { PermissionCard(permissionOk, onOpenPermission) }
-
-            item { LibraryCard(profiles,onTemplate,onTest) }
-            if (profiles.isEmpty()) {
-                item { TextButton(onClick=onNew) { Text("Crear perfil avanzado") } }
-            } else {
-                item {
-                    Text(
-                        "Mis perfiles",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(top = 8.dp, start = 4.dp),
-                    )
+        screens.SaveableStateProvider(tab) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(padding),
+                contentPadding = PaddingValues(start=16.dp,end=16.dp,top=8.dp,
+                    bottom=if (tab == 1) 96.dp else 24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                when (tab) {
+                    0 -> {
+                        item { QuickCard(profiles.find { it.id == pe.tikitiki.app.data.QuickLayout.ID },
+                            permissionOk,onStart,onOpenPermission) }
+                        if (!permissionOk) item { PermissionCard(false,onOpenPermission,enabledInSettings) }
+                        item { TipCard() }
+                        item { TestCard(onTest) }
+                    }
+                    1 -> {
+                        if (profiles.isEmpty()) item { EmptyState(onNew) }
+                        else {
+                            item { Text("Guardados · ${profiles.size}",style=MaterialTheme.typography.titleMedium) }
+                            items(profiles,key={ it.id }) { p ->
+                                ProfileCard(profile=p,enabled=permissionOk,onStart={ onStart(p) },
+                                    onEdit={ onEdit(p) },onDuplicate={ onDuplicate(p) },onDelete={ toDelete=p })
+                            }
+                        }
+                    }
+                    2 -> {
+                        item { TestCard(onTest) }
+                        item { LibraryCard(profiles,onTemplate,onTest) }
+                        item {
+                            androidx.compose.material3.OutlinedButton(
+                                onClick={ history=pe.tikitiki.app.data.ProfileStore.history() },
+                                modifier=Modifier.fillMaxWidth().height(52.dp)
+                            ) { Text("Historial de sesiones") }
+                        }
+                        item { PermissionCard(permissionOk,onOpenPermission,enabledInSettings) }
+                    }
                 }
-                items(profiles, key = { it.id }) { p ->
-                    ProfileCard(
-                        profile = p,
-                        enabled = permissionOk,
-                        onStart = { onStart(p) },
-                        onEdit = { onEdit(p) },
-                        onDuplicate = { onDuplicate(p) },
-                        onDelete = { toDelete = p },
-                    )
-                }
-
-                item { TextButton(onClick = { history = pe.tikitiki.app.data.ProfileStore.history() }) {
-                    Text("Historial de sesiones")
-                } }
-                item { TipCard() }
             }
         }
     }
@@ -173,7 +189,7 @@ fun HomeScreen(
 }
 
 @Composable
-private fun PermissionCard(ok: Boolean, onOpen: () -> Unit) {
+private fun PermissionCard(ok: Boolean, onOpen: () -> Unit, enabledInSettings: Boolean) {
     if (ok) {
         Card(
             colors = CardDefaults.cardColors(containerColor = Success.copy(alpha = 0.12f)),
@@ -195,20 +211,23 @@ private fun PermissionCard(ok: Boolean, onOpen: () -> Unit) {
                     Icon(Icons.Filled.Warning, null, tint = MaterialTheme.colorScheme.error)
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        "Falta un permiso",
+                        if (enabledInSettings) "Servicio desconectado" else "Falta un permiso",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("Tiki-Tiki necesita el permiso de Accesibilidad para poder tocar la pantalla por ti.")
+                Text(if (enabledInSettings) "El permiso está activo. Si el servicio sigue sin conectar, revisa Tiki-Tiki en Accesibilidad."
+                    else "Tiki-Tiki necesita el permiso de Accesibilidad para poder tocar la pantalla por ti.")
                 Spacer(Modifier.height(12.dp))
-                Step(1, "Toca \"Activar permiso\"")
-                Step(2, "Busca Tiki-Tiki en la lista (a veces está en \"Apps instaladas\")")
-                Step(3, "Actívalo y vuelve aquí")
+                if (!enabledInSettings) {
+                    Step(1, "Toca \"Activar permiso\"")
+                    Step(2, "Busca Tiki-Tiki en la lista (a veces está en \"Apps instaladas\")")
+                    Step(3, "Actívalo y vuelve aquí")
+                }
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = onOpen, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                    Text("Activar permiso", style = MaterialTheme.typography.titleSmall)
+                    Text(if (enabledInSettings) "Revisar servicio" else "Activar permiso", style = MaterialTheme.typography.titleSmall)
                 }
             }
         }
@@ -365,7 +384,7 @@ private fun TipCard() {
             Icon(Icons.AutoMirrored.Filled.VolumeDown, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
             Spacer(Modifier.width(12.dp))
             Text(
-                "Consejo: presiona Bajar volumen para detener los toques al instante.",
+                "Para detener los toques al instante, pulsa Bajar volumen.",
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 style = MaterialTheme.typography.bodyMedium,
             )

@@ -39,6 +39,7 @@ object ClickEngine {
     ) {
         val isActive get() = phase == Phase.RUNNING || phase == Phase.COUNTDOWN || phase == Phase.PREPARING
         val unresolved get() = sent - completed - cancelled
+        val cycleProgress: Int get() = if (taps == 0L) 0 else ((taps-1)%FIGURE_INTERVAL+1).toInt()
         val failed get() = cancelled + rejected
         fun report() = """
             Tiki-Tiki · ${if (sequential) "Secuencial" else "Simultáneo"}
@@ -60,7 +61,7 @@ object ClickEngine {
         fun tap(points: List<Point>, durationMs: Long, onResult: (Boolean) -> Unit): Boolean
     }
 
-    private const val FIGURE_INTERVAL = 200L
+    internal const val FIGURE_INTERVAL = 200L
     private var wakePause = CompletableDeferred<Unit>()
     private data class Resume(val points: List<Point>, val timing: Profile?)
     private var resumeGate: CompletableDeferred<Resume>? = null
@@ -88,10 +89,13 @@ object ClickEngine {
         resumeGate = null
         val last = current.value
         if (last.phase == Phase.IDLE) return
-        current.value = last.copy(phase = Phase.IDLE, countdown = 0, reason = reason)
+        current.value = last.copy(phase = Phase.IDLE, countdown = 0, reason = reason,
+            timing = metrics?.summary() ?: last.timing)
+        metrics = null
         if (last.attempts > 0 || reason == Reason.NOT_READY) onFinished?.invoke(current.value)
     }
 
+    private var metrics: TimingWindow? = null
     private var job: Job? = null
     private val current = MutableStateFlow(State())
     val state = current.asStateFlow()
@@ -122,7 +126,7 @@ object ClickEngine {
                     delay(1000)
                 }
                 val preparation = clock()
-                val samples = TimingWindow()
+                val samples = TimingWindow().also { metrics = it }
                 stats = stats.copy(phase = Phase.PREPARING, countdown = 0, durationMs = duration)
                 current.value = stats
                 if (withTimeoutOrNull(1500) { dispatcher.prepare() } != true) {
@@ -145,7 +149,7 @@ object ClickEngine {
                     if (wakePause.isCompleted) {
                         val gate = CompletableDeferred<Resume>()
                         resumeGate = gate
-                        current.value = stats.copy(phase = Phase.PAUSED, reason = Reason.USER_PAUSE)
+                        current.value = stats.copy(phase = Phase.PAUSED, reason = Reason.USER_PAUSE, timing = samples.summary())
                         val updated = gate.await()
                         pendingPoints = null
                         activePoints = updated.points
@@ -207,14 +211,13 @@ object ClickEngine {
                         false
                     }
                     ensureActive()
-                    stats = stats.copy(attempts = stats.attempts + batch.size)
                     if (!accepted) {
                         reason = Reason.REJECTED
-                        stats = stats.copy(rejected = stats.rejected + 1)
+                        stats = stats.copy(attempts = stats.attempts + batch.size, rejected = stats.rejected + 1)
                         current.value = stats
                         break
                     }
-                    stats = stats.copy(sent = stats.sent + 1)
+                    stats = stats.copy(attempts = stats.attempts + batch.size, sent = stats.sent + 1)
                     current.value = stats
                     val ok = withTimeoutOrNull(duration + 2000) { result.await() }
                     if (ok == null) { reason = Reason.TIMEOUT; break }
@@ -223,7 +226,7 @@ object ClickEngine {
                         samples.add(confirmed)
                         stats.copy(completed = stats.completed + 1, taps = stats.taps + batch.size,
                             firstConfirmationMs = stats.firstConfirmationMs ?: (confirmed-preparation),
-                            timing = if (samples.due() || stats.attempts >= max) samples.summary() else stats.timing)
+                            timing = if (samples.due()) samples.summary() else stats.timing)
                     }
                     else stats.copy(cancelled = stats.cancelled + 1)
                     current.value = stats

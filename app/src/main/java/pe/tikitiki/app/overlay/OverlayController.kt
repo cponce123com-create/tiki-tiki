@@ -70,6 +70,8 @@ class OverlayController(
         }
     }
 
+    internal val visiblePlayButton get() = playBtn?.takeIf { it.isShown }
+    internal val visibleCompactCounter get() = compactCounter?.takeIf { it.isShown }
     internal val visibleStopButton get() = compactStop?.takeIf { it.isShown }
     internal val visibleCycle get() = cycleBar?.takeIf { it.isShown }?.progress
 

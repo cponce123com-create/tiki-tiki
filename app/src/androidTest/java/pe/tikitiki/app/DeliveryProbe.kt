@@ -14,6 +14,20 @@ class DeliveryProbe : Instrumentation() {
         start()
     }
 
+    private fun pressPlay(panel: OverlayController) {
+        runOnMainSync {
+            val button = checkNotNull(panel.visiblePlayButton) { "Control de inicio oculto" }
+            check(button.isEnabled && button.performClick())
+        }
+    }
+
+    private fun awaitPhase(phase: ClickEngine.Phase) {
+        val deadline = SystemClock.uptimeMillis() + 5000
+        while (ClickEngine.state.value.phase != phase && SystemClock.uptimeMillis() < deadline)
+            SystemClock.sleep(20)
+        check(ClickEngine.state.value.phase == phase) { ClickEngine.state.value.report() }
+    }
+
     override fun onStart() {
         val result = runCatching {
             repeat(200) {
@@ -30,7 +44,7 @@ class DeliveryProbe : Instrumentation() {
                     overlay.show(profile)
                 }
                 SystemClock.sleep(1200)
-                runOnMainSync { overlay.togglePlay() }
+                pressPlay(overlay)
                 SystemClock.sleep(5000)
                 val state = ClickEngine.state.value
                 runOnMainSync { overlay.hide() }
@@ -45,7 +59,22 @@ class DeliveryProbe : Instrumentation() {
                 panel.show(profile)
             }
             SystemClock.sleep(900)
-            runOnMainSync { panel.togglePlay() }
+            pressPlay(panel)
+            // Pausar entre contactos y conservar el orden que verifica el receptor externo.
+            val first = SystemClock.uptimeMillis() + 8000
+            while (ClickEngine.state.value.completed < 2 && SystemClock.uptimeMillis() < first)
+                SystemClock.sleep(15)
+            runOnMainSync {
+                check(ClickEngine.state.value.completed == 2L)
+                check(checkNotNull(panel.visibleCompactCounter).performClick())
+            }
+            awaitPhase(ClickEngine.Phase.PAUSED)
+            val paused = ClickEngine.state.value
+            check(paused.taps == 2L && paused.unresolved == 0L)
+            SystemClock.sleep(1200)
+            check(ClickEngine.state.value == paused) { "El motor avanzó durante la pausa" }
+            pressPlay(panel)
+            awaitPhase(ClickEngine.Phase.RUNNING)
             val until = SystemClock.uptimeMillis()+10000
             while (ClickEngine.state.value.completed < 6 && SystemClock.uptimeMillis()<until)
                 SystemClock.sleep(15)
@@ -71,7 +100,7 @@ class DeliveryProbe : Instrumentation() {
                     panel.show(ten)
                 }
                 SystemClock.sleep(1200)
-                runOnMainSync { panel.togglePlay() }
+                pressPlay(panel)
                 val deadline = SystemClock.uptimeMillis()+65000
                 while (ClickEngine.state.value.isActive && SystemClock.uptimeMillis()<deadline)
                     SystemClock.sleep(100)
@@ -87,7 +116,7 @@ class DeliveryProbe : Instrumentation() {
                 panel.show(countdown)
             }
             SystemClock.sleep(900)
-            runOnMainSync { panel.togglePlay() }
+            pressPlay(panel)
             SystemClock.sleep(500)
             runOnMainSync {
                 check(ClickEngine.state.value.phase == ClickEngine.Phase.COUNTDOWN)
@@ -96,7 +125,7 @@ class DeliveryProbe : Instrumentation() {
                 check(ClickEngine.state.value.attempts == 0L)
                 panel.hide()
             }
-            "DELIVERY_OK"
+            "DELIVERY_OK PANEL_PLAY_PAUSE_RESUME_OK"
         }.getOrElse { it.stackTraceToString() }
         finish(0,Bundle().apply { putString("stream",result) })
     }

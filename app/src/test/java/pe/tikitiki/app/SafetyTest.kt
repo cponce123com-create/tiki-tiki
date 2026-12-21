@@ -28,7 +28,9 @@ class SafetyTest {
         val context = RuntimeEnvironment.getApplication()
         val ns = "http://schemas.android.com/apk/res/android"
         context.resources.getXml(R.xml.accessibility_service_config).use { xml ->
-            xml.nextTag()
+            while (xml.eventType != org.xmlpull.v1.XmlPullParser.START_TAG &&
+                xml.eventType != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) xml.next()
+            assertEquals("accessibility-service",xml.name)
             assertFalse(xml.getAttributeBooleanValue(ns,"canRequestFilterKeyEvents",false))
             assertFalse(xml.getAttributeBooleanValue(ns,"canRetrieveWindowContent",true))
             assertTrue(xml.getAttributeBooleanValue(ns,"canPerformGestures",false))

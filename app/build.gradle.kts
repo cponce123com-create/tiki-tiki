@@ -10,10 +10,11 @@ android {
 
     defaultConfig {
         applicationId = "pe.tikitiki.app"
+        testInstrumentationRunner = "pe.tikitiki.app.DeliveryProbe"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "2.0.1"
+        versionCode = 9
+        versionName = "2.1.0"
     }
 
     testOptions.unitTests.isIncludeAndroidResources = true

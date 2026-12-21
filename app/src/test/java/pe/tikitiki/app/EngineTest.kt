@@ -220,4 +220,45 @@ class EngineTest {
         scheduler.advanceUntilIdle()
         assertEquals(ClickEngine.Reason.CANCELLED,state.reason)
     }
+
+    @Test fun sinPanelListoNoCuentaIntentos() {
+        start(d = object : ClickEngine.TapDispatcher {
+            override suspend fun prepare(): Boolean { kotlinx.coroutines.delay(2000); return true }
+            override fun tap(points: List<Point>, durationMs: Long, onResult: (Boolean) -> Unit) =
+                error("El panel aún no está listo")
+        })
+        scheduler.advanceUntilIdle()
+        assertEquals(ClickEngine.Reason.NOT_READY,state.reason)
+        assertEquals(0L,state.attempts)
+    }
+
+    @Test fun esperaAntesDeReanudar() {
+        var preparations = 0
+        start(profile.copy(pauseEvery = 2, stopValue = 3), object : ClickEngine.TapDispatcher {
+            override suspend fun prepare() = ++preparations == 1
+            override fun tap(points: List<Point>, durationMs: Long, onResult: (Boolean) -> Unit): Boolean {
+                onResult(true)
+                return true
+            }
+        })
+        scheduler.advanceUntilIdle()
+        assertTrue(ClickEngine.resume(points))
+        scheduler.advanceUntilIdle()
+        assertEquals(2L,state.attempts)
+        assertEquals(ClickEngine.Reason.NOT_READY,state.reason)
+    }
+
+    @Test fun cambiaRitmoAlReanudar() {
+        val times = mutableListOf<Long>()
+        start(profile.copy(pauseEvery=3,stopValue=5)) { _,_,done ->
+            times.add(scheduler.currentTime)
+            done(true)
+            true
+        }
+        scheduler.advanceUntilIdle()
+        assertTrue(ClickEngine.resume(points,profile.copy(intervalMs=150)))
+        scheduler.advanceUntilIdle()
+        assertEquals(5L,state.taps)
+        assertEquals(150L,times.last()-times[3])
+    }
 }

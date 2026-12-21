@@ -60,6 +60,19 @@ data class Profile(
         (if (sameInterval) intervalMs else points.getOrNull(index)?.intervalMs ?: intervalMs)
             .coerceAtLeast(MIN_INTERVAL_MS)
 
+    fun effectiveDuration(shortestMs: Long = points.indices.minOfOrNull { intervalFor(it) } ?: intervalMs): Long {
+        val half = shortestMs.coerceAtLeast(MIN_INTERVAL_MS)/2
+        return tapDurationMs.coerceIn(1,if (sequential) maxOf(50L,half) else half)
+    }
+
+    fun timingSummary(): String {
+        val duration = effectiveDuration()
+        val contact = "Contacto de $duration ms"
+        if (!sequential || !sameInterval) return contact
+        val minimum = maxOf(intervalFor(0),duration+REST_MS)
+        return "$contact · al menos $minimum ms entre gestos"
+    }
+
     fun speedSummary(): String =
         if (sameInterval) "cada ${formatMs(intervalMs)}" else "velocidad por punto"
 
@@ -97,6 +110,7 @@ data class Profile(
     companion object {
         fun templateStop(isTest: Boolean) = if (isTest) StopMode.AFTER_TAPS else StopMode.NEVER
 
+        const val REST_MS = 64L
         const val MIN_INTERVAL_MS = 40L
         const val MAX_INTERVAL_MS = 60_000L
         const val DEFAULT_INTERVAL_MS = 100L

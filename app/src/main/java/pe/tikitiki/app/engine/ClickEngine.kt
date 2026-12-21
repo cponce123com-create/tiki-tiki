@@ -110,11 +110,7 @@ object ClickEngine {
         var common = profile.sameInterval
         // En secuencial esperamos la confirmación y el margen antes del siguiente envío.
         // Un intervalo de 40 ms no debe recortar un contacto de 50 ms a 20 ms.
-        fun contactDuration(): Long {
-            val maximum = if (profile.sequential) maxOf(50L, intervals.min()/2) else intervals.min()/2
-            return profile.tapDurationMs.coerceIn(1,maximum)
-        }
-        var duration = contactDuration()
+        var duration = profile.effectiveDuration(intervals.min())
         var stats = State(Phase.COUNTDOWN, profile.startDelaySec, profile.id, profile.sequential,
             limit = profile.stopValue.takeIf { profile.stopMode == StopMode.AFTER_TAPS })
         current.value = stats
@@ -156,7 +152,7 @@ object ClickEngine {
                         updated.timing?.let { timing ->
                             common = timing.sameInterval
                             for (i in intervals.indices) intervals[i] = timing.intervalFor(i)
-                            duration = contactDuration()
+                            duration = profile.effectiveDuration(intervals.min())
                             next.fill(clock())
                             ready = clock()
                         }
@@ -238,7 +234,7 @@ object ClickEngine {
                         // El primer clic tras cambiar las ventanas puede quedar en cola
                         // mientras la aplicación receptora recupera el foco.
                         val rest = if (stats.completed == 1L && intervals.min() <= 150L)
-                            300L else 64L
+                            300L else Profile.REST_MS
                         ready = maxOf(ready, clock() + rest)
                     }
                     if (stats.attempts >= max) reason = Reason.LIMIT

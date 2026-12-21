@@ -300,6 +300,7 @@ fun EditorScreen(
 
             // ── Duración del toque ──
             Section("Duración de cada toque", "Corto funciona para casi todo. Largo sirve para botones que piden mantener.") {
+                Text(build().timingSummary(),style=MaterialTheme.typography.bodySmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DURATION_PRESETS.forEach { (label, ms) ->
                         FilterChip(

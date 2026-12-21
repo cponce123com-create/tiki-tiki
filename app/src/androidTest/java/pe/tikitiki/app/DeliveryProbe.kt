@@ -23,7 +23,7 @@ class DeliveryProbe : Instrumentation() {
             val points = listOf(180,360,540,240,480).mapIndexed { i,x ->
                 TapPoint(x, if (i<3) 600 else 800, 400)
             }
-            val profile = Profile(points=points, intervalMs=400, sequential=true,
+            val profile = QuickLayout.create(720,1280,5,150L,false).copy(points=points, intervalMs=400, sequential=true,
                 stopMode=StopMode.AFTER_TAPS,stopValue=10,startDelaySec=0,compact=true)
             lateinit var overlay: OverlayController
             runOnMainSync {

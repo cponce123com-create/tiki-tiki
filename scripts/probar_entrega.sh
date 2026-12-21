@@ -22,7 +22,8 @@ python3 - <<'PY'
 lines = open("received.log").read().splitlines()
 received = [line for line in lines if line.startswith("UP ")]
 expected = [f"UP {x} {y}" for y in (531,749) for x in (177,360,542)] * 12
+expected += expected[:6] + ["UP 360 462", "UP 477 640", "UP 594 818", "UP 360 818", "UP 126 818", "UP 243 640"]
 assert received == expected, received
-assert lines.count("CLICK") == 72, lines
-print("72/72 clics recibidos en la segunda aplicación, en orden y posición correctos")
+assert lines.count("CLICK") == 84, lines
+print("84/84 clics recibidos en la segunda aplicación, en orden y posición correctos")
 PY

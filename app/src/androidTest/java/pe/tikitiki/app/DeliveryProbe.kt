@@ -36,6 +36,31 @@ class DeliveryProbe : Instrumentation() {
                 runOnMainSync { overlay.hide() }
                 check(state.taps == 12L && state.reason == ClickEngine.Reason.LIMIT) { state.report() }
             }
+            val profile = QuickLayout.create(720,1280,6,100L,false).copy(
+                intervalMs=600L,stopMode=StopMode.AFTER_TAPS,stopValue=12,startDelaySec=0)
+            lateinit var panel: OverlayController
+            runOnMainSync {
+                ProfileStore.save(profile)
+                panel = OverlayController(service,service) { error("Editor inesperado") }
+                panel.show(profile)
+            }
+            SystemClock.sleep(900)
+            runOnMainSync { panel.togglePlay() }
+            val until = SystemClock.uptimeMillis()+10000
+            while (ClickEngine.state.value.completed < 6 && SystemClock.uptimeMillis()<until)
+                SystemClock.sleep(15)
+            runOnMainSync {
+                val before = ClickEngine.state.value
+                check(before.completed == 6L && before.phase == ClickEngine.Phase.RUNNING)
+                val control = checkNotNull(panel.visibleFigureButton)
+                check(control.performClick())
+                check(control.text.toString() == "△") { control.contentDescription.toString() }
+                check(ClickEngine.state.value == before)
+            }
+            SystemClock.sleep(5000)
+            val end = ClickEngine.state.value
+            runOnMainSync { panel.hide() }
+            check(end.completed == 12L && end.reason == ClickEngine.Reason.LIMIT) { end.report() }
             "DELIVERY_OK"
         }.getOrElse { it.stackTraceToString() }
         finish(0,Bundle().apply { putString("stream",result) })

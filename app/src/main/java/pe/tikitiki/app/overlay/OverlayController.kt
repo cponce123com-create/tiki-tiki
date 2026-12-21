@@ -55,6 +55,58 @@ class OverlayController(
     private var scope: CoroutineScope? = null
 
     private var settings = Profile()
+    private var figure: Figure? = null
+    private var figureButtons = emptyList<TextView>()
+    private var placed = emptyList<XY>()
+
+    private fun showFigure(value: Figure?) {
+        figure = value
+        figureButtons.forEach {
+            it.text = value?.symbol ?: "M"
+            it.contentDescription = "Cambiar figura · " + (value?.label ?: "Manual")
+        }
+    }
+
+    internal val visibleFigureButton: TextView?
+        get() = figureButtons.firstOrNull { it.isShown }
+
+    private fun changeFigure() {
+        val id = profileId ?: return
+        val profile = ProfileStore.get(id) ?: return
+        val zone = runCatching { Zone.decode(profile.zone) }.getOrNull()
+        if (zone?.area?.mode != "R") return notifyUser("Elige una zona rectangular")
+        if (targets.size < 3) return notifyUser("Se necesitan al menos tres puntos")
+        val view = panel ?: return
+        val loc = IntArray(2)
+        view.getLocationOnScreen(loc)
+        val margin = targetSize / 2
+        val bounds = android.graphics.Rect(loc[0]-margin,loc[1]-margin,
+            loc[0]+view.width+margin,loc[1]+view.height+margin)
+        val metrics = context.resources.displayMetrics
+        val before = if (detached) placed else currentCenters().map { XY(it.x,it.y) }
+        if (before.size != targets.size) return
+        for (offset in 1..Figure.entries.size) {
+            val next = Figure.entries[((figure?.ordinal ?: -1)+offset)%Figure.entries.size]
+            val points = next.positions(zone,targets.size,targetSize) ?: continue
+            if (points == before || points.any { bounds.contains(it.x,it.y) ||
+                    it.x !in margin until metrics.widthPixels-margin ||
+                    it.y !in margin until metrics.heightPixels-margin }) continue
+            if (ClickEngine.state.value.isActive &&
+                !ClickEngine.reposition(id,points.map { Point(it.x,it.y) })) return
+            targets.forEachIndexed { i,(v,params) ->
+                params.x += points[i].x-before[i].x
+                params.y += points[i].y-before[i].y
+                if (v.isAttachedToWindow) wm.updateViewLayout(v,params)
+            }
+            placed = points
+            ProfileStore.updatePositions(id,points.map { it.x to it.y })
+            showFigure(next)
+            timingBar?.visibility = View.GONE
+            return
+        }
+        notifyUser("Amplía la zona o aparta el panel para separar los puntos")
+    }
+
     private var frame: View? = null
     private var frameParams: WindowManager.LayoutParams? = null
     private var timingBar: LinearLayout? = null
@@ -108,7 +160,12 @@ class OverlayController(
             }
         }
         points.take(maxPoints).forEach { addTarget(it.x, it.y) }
+        placed = points.take(maxPoints).map { XY(it.x,it.y) }
         createPanel(profile.name)
+        val zone = runCatching { Zone.decode(profile.zone) }.getOrNull()
+        showFigure(zone?.let { z -> Figure.entries.firstOrNull {
+            it.positions(z,placed.size,targetSize) == placed
+        } })
 
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main).also { s ->
             s.launch { ClickEngine.state.collect { render(it) } }
@@ -130,6 +187,8 @@ class OverlayController(
         targets.clear()
         detached = false
         panel?.let { runCatching { wm.removeView(it) } }
+        figureButtons = emptyList()
+        placed = emptyList()
         fold = null
         previousPhase = ClickEngine.Phase.IDLE
         panel = null
@@ -229,7 +288,15 @@ class OverlayController(
         status.setOnClickListener {
             extras.visibility = if (extras.visibility == View.GONE) View.VISIBLE else View.GONE
         }
-        listOf(handle, play, status, stop).forEachIndexed { i, v ->
+        fun figureButton() = iconButton("M",0xFF1F3D50.toInt(),ACCENT,"Cambiar figura").apply {
+            textSize = 21f
+            setOnClickListener { changeFigure() }
+        }
+        val expandedFigure = figureButton()
+        val compactFigure = figureButton()
+        figureButtons = listOf(expandedFigure,compactFigure)
+        status.maxWidth = dp(112)
+        listOf(handle, play, status, expandedFigure, stop).forEachIndexed { i, v ->
             val lp = LinearLayout.LayoutParams(
                 if (v === status) LinearLayout.LayoutParams.WRAP_CONTENT else dp(44),
                 dp(44)
@@ -252,6 +319,8 @@ class OverlayController(
         }
         container.addView(bubble, dp(48), dp(48))
         bubble.visibility = View.GONE
+        container.addView(compactFigure,dp(48),dp(48))
+        compactFigure.visibility = View.GONE
         val chooser = LinearLayout(context).apply {
             gravity = Gravity.CENTER
             visibility = View.GONE
@@ -273,6 +342,7 @@ class OverlayController(
                 }
                 chooser.visibility = View.GONE
                 bubble.visibility = if (small) View.VISIBLE else View.GONE
+                compactFigure.visibility = bubble.visibility
                 bar.visibility = if (small) View.GONE else View.VISIBLE
                 extras.visibility = bar.visibility
                 wm.updateViewLayout(container, params)
@@ -374,6 +444,7 @@ class OverlayController(
         savePositions()
         val profile = ProfileStore.get(id) ?: return
         val points = currentCenters()
+        placed = points.map { XY(it.x,it.y) }
         val area = runCatching { Zone.decode(profile.zone) }.getOrNull()
         val bounds = android.graphics.Rect()
         panel?.getGlobalVisibleRect(bounds)
@@ -447,6 +518,7 @@ class OverlayController(
                 frame = null
             }
             ProfileStore.get(id)?.let { ProfileStore.save(it.copy(zone = zone.encode())) }
+            showFigure(null)
             ProfileStore.updatePositions(id, points.map { it.x to it.y })
             targets.forEachIndexed { i, (v,p) ->
                 p.x += points[i].x - centers[i].x
@@ -515,6 +587,7 @@ class OverlayController(
                 occupied.minOf { kotlin.math.hypot((it.x-candidate.x).toDouble(),(it.y-candidate.y).toDouble()) }
             }
         } else Profile.defaultPoint(targets.size, m.widthPixels, m.heightPixels, 0)
+        showFigure(null)
         addTarget(p.x, p.y)
         targets.last().first.post { savePositions() }
         render(ClickEngine.state.value)
@@ -526,6 +599,7 @@ class OverlayController(
             statusTxt?.text = "Necesitas al menos 1 punto"
             return
         }
+        showFigure(null)
         val (v, _) = targets.removeAt(targets.lastIndex)
         runCatching { wm.removeView(v) }
         savePositions()
@@ -554,7 +628,10 @@ class OverlayController(
             y = centerY - size / 2
         }
         view.setOnClickListener { chooseInterval(number-1) }
-        makeDraggable(view, view, params) { savePositions() }
+        makeDraggable(view, view, params) {
+            showFigure(null)
+            view.postOnAnimation { view.post { if (view.isAttachedToWindow) savePositions() } }
+        }
         wm.addView(view, params)
         targets.add(view to params)
 

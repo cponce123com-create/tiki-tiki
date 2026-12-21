@@ -15,13 +15,13 @@ import pe.tikitiki.app.accessibility.ClickAccessibilityService
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class SafetyTest {
-    @Test fun disconnectsByDefaultAndRemembersChoice() {
+    @Test fun keepsAccessByDefaultAndRemembersChoice() {
         val context = RuntimeEnvironment.getApplication()
-        assertTrue(ClickAccessibilityService.autoOff(context))
-        ClickAccessibilityService.setAutoOff(context,false)
         assertFalse(ClickAccessibilityService.autoOff(context))
         ClickAccessibilityService.setAutoOff(context,true)
         assertTrue(ClickAccessibilityService.autoOff(context))
+        ClickAccessibilityService.setAutoOff(context,false)
+        assertFalse(ClickAccessibilityService.autoOff(context))
     }
 
     @Test fun noKeyFilteringOrWindowReading() {

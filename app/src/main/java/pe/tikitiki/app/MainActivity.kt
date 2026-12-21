@@ -108,7 +108,7 @@ class MainActivity : ComponentActivity() {
     private fun explainAccess() {
         android.app.AlertDialog.Builder(this)
             .setTitle("Accesibilidad para Tiki-Tiki")
-            .setMessage("Tiki-Tiki identifica la app activa mediante eventos de ventana y muestra un panel para ejecutar los toques y gestos que configures. También permite probar toques dentro de Tiki-Tiki. No lee el contenido de la pantalla ni envía estos datos a terceros. El único destino externo es TikTok. Al detectar que sales, se detienen los toques. Puedes cancelar o desactivar el servicio en Ajustes.")
+            .setMessage("Tiki-Tiki identifica la app activa mediante eventos de ventana y muestra un panel para ejecutar los toques y gestos que configures. También permite probar toques dentro de Tiki-Tiki. No lee el contenido de la pantalla ni envía estos datos a terceros. El único destino externo es TikTok. Al salir, los toques se detienen. El servicio queda activo por defecto hasta que pulses Desconectar. Puedes cancelar o desactivar el servicio en Ajustes.")
             .setNegativeButton("Cancelar",null)
             .setPositiveButton("Acepto, abrir Ajustes") { _,_ ->
                 ClickAccessibilityService.openAccessibilitySettings(this)

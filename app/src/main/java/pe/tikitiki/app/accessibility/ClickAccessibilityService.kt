@@ -258,7 +258,7 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
 
     companion object {
         const val TIKTOK = "com.zhiliaoapp.musically"
-        fun autoOff(context: Context) = context.getSharedPreferences("safety",0).getBoolean("autoOff",true)
+        fun autoOff(context: Context) = context.getSharedPreferences("safety",0).getBoolean("autoOff",false)
         fun setAutoOff(context: Context, value: Boolean) =
             context.getSharedPreferences("safety",0).edit().putBoolean("autoOff",value).apply()
 

@@ -37,7 +37,7 @@ class DeliveryProbe : Instrumentation() {
             val receiver = "pe.tikitiki.app.preview.test"
             val initial = QuickLayout.create(720,1280,6,40L,false)
             runOnMainSync {
-                check(ClickAccessibilityService.autoOff(service))
+                check(!ClickAccessibilityService.autoOff(service))
                 ProfileStore.save(initial)
                 check(service.openPanel(initial.id))
                 check(service.awaitingTikTok && service.currentPanel == null)
@@ -186,13 +186,28 @@ class DeliveryProbe : Instrumentation() {
                 check(panel.isShowing && ClickAccessibilityService.instance === service)
                 check(checkNotNull(panel.visibleCloseButton).performClick())
             }
+            SystemClock.sleep(600)
+            runOnMainSync {
+                check(!actual.isShowing && ClickAccessibilityService.instance === service)
+                check(ClickAccessibilityService.isEnabledInSettings(service))
+                check(!service.tap(listOf(android.graphics.Point(248,462)),50L) {})
+                // La opción explícita de desconexión sigue respetándose.
+                ClickAccessibilityService.setAutoOff(service,true)
+                check(service.openPanel(ten.id))
+                val event = android.view.accessibility.AccessibilityEvent.obtain(
+                    android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
+                event.packageName = ClickAccessibilityService.TIKTOK
+                service.onAccessibilityEvent(event)
+            }
+            SystemClock.sleep(1000)
+            runOnMainSync { check(checkNotNull(actual.visibleCloseButton).performClick()) }
             repeat(50) {
                 if (ClickAccessibilityService.isEnabledInSettings(service)) SystemClock.sleep(100)
             }
             check(!ClickAccessibilityService.isEnabledInSettings(service))
             check(ClickAccessibilityService.instance == null && !actual.isShowing)
             runOnMainSync { check(!service.tap(listOf(android.graphics.Point(360,462)),50L) {}) }
-            "DELIVERY_OK PANEL_PLAY_PAUSE_RESUME_OK STOP_RESTART_OK AUTO_OFF_OK"
+            "DELIVERY_OK PANEL_PLAY_PAUSE_RESUME_OK STOP_RESTART_OK KEEP_ACCESS_OK AUTO_OFF_OK"
         }.getOrElse { it.stackTraceToString() }
         finish(0,Bundle().apply { putString("stream",result) })
     }

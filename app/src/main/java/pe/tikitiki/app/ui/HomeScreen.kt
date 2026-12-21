@@ -28,7 +28,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.TouchApp
-import androidx.compose.material.icons.automirrored.filled.VolumeDown
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -111,12 +111,12 @@ fun HomeScreen(
             TopAppBar(
                 title = { Text(if (tab == 0) "Tiki-Tiki" else labels[tab], fontWeight = FontWeight.Bold) },
                 actions = {
-                    TextButton(onClick=onOpenPermission) {
+                    TextButton(onClick={ if (permissionOk) pe.tikitiki.app.accessibility.ClickAccessibilityService.instance?.turnOff() else onOpenPermission() }) {
                         Icon(if (permissionOk) Icons.Filled.CheckCircle else Icons.Filled.Warning, null,
                             Modifier.size(18.dp),tint=if (permissionOk) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.error)
                         Spacer(Modifier.width(6.dp))
-                        Text(if (permissionOk) "Conectado" else if (enabledInSettings) "Reconectar" else "Activar permiso")
+                        Text(if (permissionOk) "Desconectar" else if (enabledInSettings) "Reconectar" else "Activar permiso")
                     }
                 }
             )
@@ -160,6 +160,7 @@ fun HomeScreen(
                         }
                     }
                     2 -> {
+                        item { SafetyOptions() }
                         item { TestCard(onTest) }
                         item { LibraryCard(profiles,onTemplate,onTest) }
                         item {
@@ -381,10 +382,10 @@ private fun TipCard() {
         modifier = Modifier.padding(top = 4.dp),
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.AutoMirrored.Filled.VolumeDown, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            Icon(Icons.Filled.Stop, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
             Spacer(Modifier.width(12.dp))
             Text(
-                "Para detener los toques al instante, pulsa Bajar volumen.",
+                "Pulsa ■ para finalizar o apaga la pantalla. No uses la automatización en apps de pagos.",
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 style = MaterialTheme.typography.bodyMedium,
             )

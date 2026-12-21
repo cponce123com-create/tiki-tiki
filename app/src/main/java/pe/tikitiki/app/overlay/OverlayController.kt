@@ -38,6 +38,7 @@ import kotlin.math.roundToInt
 class OverlayController(
     private val context: Context,
     private val dispatcher: ClickEngine.TapDispatcher,
+    private val finishSession: (() -> Unit)? = null,
     private val openGesture: (Zone) -> Unit,
 ) {
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -193,7 +194,7 @@ class OverlayController(
         ClickEngine.stop()
         scope?.cancel()
         scope = null
-        targets.forEach { (v, _) -> runCatching { wm.removeView(v) } }
+        targets.forEach { (v, _) -> runCatching { wm.removeViewImmediate(v) } }
         frame?.takeIf { it.isAttachedToWindow }?.let { wm.removeViewImmediate(it) }
         frame = null
         frameParams = null
@@ -201,7 +202,7 @@ class OverlayController(
         selected = -1
         targets.clear()
         detached = false
-        panel?.let { runCatching { wm.removeView(it) } }
+        panel?.let { runCatching { wm.removeViewImmediate(it) } }
         figureButtons = emptyList()
         placed = emptyList()
         fold = null
@@ -258,11 +259,11 @@ class OverlayController(
             setOnClickListener { removePoint() }
         }
         val close = iconButton("✕", Color.TRANSPARENT, Color.parseColor("#CCFFFFFF"), "Cerrar panel").apply {
-            setOnClickListener { hide() }
+            setOnClickListener { finishSession?.invoke() ?: hide() }
         }
 
         val stop = iconButton("■", STOP_RED, Color.WHITE, "Finalizar").apply {
-            setOnClickListener { ClickEngine.stop() }
+            setOnClickListener { finishSession?.invoke() ?: ClickEngine.stop() }
         }
         val zone = iconButton("Zona", 0xFF1F3D50.toInt(), ACCENT, "Editar zona").apply {
             textSize = 13f
@@ -359,7 +360,7 @@ class OverlayController(
         container.addView(cycle,dp(40),dp(8))
         val finishButton = iconButton("■",0xFF482632.toInt(),0xFFFFA6AC.toInt(),"Detener sesión").apply {
             visibility = View.GONE
-            setOnClickListener { ClickEngine.stop() }
+            setOnClickListener { finishSession?.invoke() ?: ClickEngine.stop() }
         }
         compactStop = finishButton
         container.addView(finishButton,dp(48),dp(48))
@@ -617,7 +618,7 @@ class OverlayController(
     }
 
     private fun closeEditor() {
-        editor?.let { wm.removeView(it) }
+        editor?.let { wm.removeViewImmediate(it) }
         editor = null
         panel?.visibility = View.VISIBLE
         render(ClickEngine.state.value)
@@ -720,7 +721,7 @@ class OverlayController(
         }
         showFigure(null)
         val (v, _) = targets.removeAt(targets.lastIndex)
-        runCatching { wm.removeView(v) }
+        runCatching { wm.removeViewImmediate(v) }
         savePositions()
         render(ClickEngine.state.value)
     }

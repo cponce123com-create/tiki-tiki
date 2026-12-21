@@ -34,13 +34,32 @@ class DeliveryProbe : Instrumentation() {
                 if (ClickAccessibilityService.instance == null) SystemClock.sleep(100)
             }
             val service = checkNotNull(ClickAccessibilityService.instance) { "Servicio desconectado" }
+            val receiver = "pe.tikitiki.app.preview.test"
+            val initial = QuickLayout.create(720,1280,6,40L,false)
+            runOnMainSync {
+                check(ClickAccessibilityService.autoOff(service))
+                ProfileStore.save(initial)
+                check(!service.openPanel(initial.id,service.packageName))
+                check(!service.tap(listOf(android.graphics.Point(360,462)),50L) {})
+                check(service.openPanel(initial.id,receiver))
+                check(!service.tap(listOf(android.graphics.Point(360,462)),50L) {})
+                android.util.Log.i("TikiGate","READY_FOR_RECEIVER")
+            }
+            var shown: OverlayController? = null
+            repeat(100) {
+                if (shown == null) {
+                    SystemClock.sleep(100)
+                    runOnMainSync { shown = service.currentPanel }
+                }
+            }
+            val actual = checkNotNull(shown) { "Falta ventana autorizada" }
             for (speed in listOf(40L,100L,150L,40L,100L,150L)) {
                 val profile = QuickLayout.create(720,1280,6,speed,false).copy(
                     stopMode=StopMode.AFTER_TAPS,stopValue=12)
                 lateinit var overlay: OverlayController
                 runOnMainSync {
                     ProfileStore.save(profile)
-                    overlay = OverlayController(service,service) { error("Editor inesperado") }
+                    overlay = actual
                     overlay.show(profile)
                 }
                 SystemClock.sleep(1200)
@@ -55,7 +74,7 @@ class DeliveryProbe : Instrumentation() {
             lateinit var panel: OverlayController
             runOnMainSync {
                 ProfileStore.save(profile)
-                panel = OverlayController(service,service) { error("Editor inesperado") }
+                panel = actual
                 panel.show(profile)
             }
             SystemClock.sleep(900)
@@ -125,7 +144,13 @@ class DeliveryProbe : Instrumentation() {
                 check(ClickEngine.state.value.attempts == 0L)
                 panel.hide()
             }
-            "DELIVERY_OK PANEL_PLAY_PAUSE_RESUME_OK"
+            repeat(50) {
+                if (ClickAccessibilityService.isEnabledInSettings(service)) SystemClock.sleep(100)
+            }
+            check(!ClickAccessibilityService.isEnabledInSettings(service))
+            check(ClickAccessibilityService.instance == null && !actual.isShowing)
+            runOnMainSync { check(!service.tap(listOf(android.graphics.Point(360,462)),50L) {}) }
+            "DELIVERY_OK PANEL_PLAY_PAUSE_RESUME_OK AUTO_OFF_OK"
         }.getOrElse { it.stackTraceToString() }
         finish(0,Bundle().apply { putString("stream",result) })
     }

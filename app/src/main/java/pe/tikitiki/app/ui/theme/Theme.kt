@@ -11,25 +11,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
-val Brand = Color(0xFF5B3DF5)
-val Success = Color(0xFF1F9D55)
+val Brand = Color(0xFF006A65)
+val Success = Color(0xFF168678)
 
 private val Light = lightColorScheme(
     primary = Brand,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE6E0FF),
-    onPrimaryContainer = Color(0xFF1A0B6B),
-    secondary = Color(0xFFFFB300),
-    background = Color(0xFFF8F7FC),
+    primaryContainer = Color(0xFFC5F5ED),
+    onPrimaryContainer = Color(0xFF003B39),
+    secondary = Color(0xFF425F69),
+    background = Color(0xFFF4F8F8),
     surface = Color(0xFFFFFFFF),
 )
 
 private val Dark = darkColorScheme(
-    primary = Color(0xFFB7A8FF),
-    onPrimary = Color(0xFF22107F),
-    primaryContainer = Color(0xFF3A23B8),
-    onPrimaryContainer = Color(0xFFE6E0FF),
-    secondary = Color(0xFFFFCA4D),
+    primary = Color(0xFF71E1D3),
+    onPrimary = Color(0xFF003733),
+    primaryContainer = Color(0xFF0D4949),
+    onPrimaryContainer = Color(0xFFC5F5ED),
+    secondary = Color(0xFFB3CED6),
 )
 
 @Composable
@@ -38,7 +38,7 @@ fun TikiTikiTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val scheme = when {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-            if (dark) dynamicDarkColorScheme(context).copy(primary = Dark.primary)
+            if (dark) dynamicDarkColorScheme(context).copy(primary = Dark.primary,onPrimary = Dark.onPrimary)
             else dynamicLightColorScheme(context).copy(primary = Brand, onPrimary = Color.White)
         dark -> Dark
         else -> Light

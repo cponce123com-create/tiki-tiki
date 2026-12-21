@@ -7,11 +7,14 @@ import kotlin.math.sqrt
 /** Intervalos entre confirmaciones de gestos, sin incluir pausas ni cuenta atrás. */
 internal class TimingWindow {
     private val values = LongArray(128)
+    private val sorted = LongArray(values.size)
+    private var lastReport: Long? = null
     private var previous: Long? = null
     private var count = 0
     private var index = 0
 
     fun reset() {
+        lastReport = null
         previous = null
         count = 0
         index = 0
@@ -26,13 +29,22 @@ internal class TimingWindow {
         previous = now
     }
 
-    fun due() = count <= 2 || index%8 == 0
+    fun due(): Boolean {
+        val now = previous ?: return false
+        return count > 0 && (lastReport?.let { now-it >= 2000L } ?: true)
+    }
 
     fun summary(): String {
         if (count == 0) return "Sin intervalos medidos"
-        val sorted = values.copyOf(count).apply { sort() }
-        val mean = sorted.average()
-        val sd = sqrt(sorted.sumOf { (it-mean)*(it-mean) }/count)
+        lastReport = previous
+        values.copyInto(sorted,endIndex=count)
+        sorted.sort(0,count)
+        var sum = 0.0
+        for (i in 0 until count) sum += sorted[i]
+        val mean = sum/count
+        var variance = 0.0
+        for (i in 0 until count) variance += (sorted[i]-mean)*(sorted[i]-mean)
+        val sd = sqrt(variance/count)
         val median = (sorted[(count-1)/2].toDouble()+sorted[count/2])/2
         fun percentile(p: Double) = sorted[ceil(p*count).toInt()-1]
         val rate = if (mean > 0) String.format(Locale.US,"%.2f gestos/s",1000/mean) else "Sin frecuencia"

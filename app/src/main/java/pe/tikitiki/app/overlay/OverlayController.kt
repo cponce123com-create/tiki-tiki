@@ -48,6 +48,9 @@ class OverlayController(
     private var panel: View? = null
     private var panelParams: WindowManager.LayoutParams? = null
     private var playBtn: TextView? = null
+    private var compactCounter: TextView? = null
+    private var cycleBar: android.widget.ProgressBar? = null
+    private var compactStop: TextView? = null
     private var statusTxt: TextView? = null
     private var addBtn: TextView? = null
     private var removeBtn: TextView? = null
@@ -66,6 +69,9 @@ class OverlayController(
             it.contentDescription = "Cambiar figura · " + (value?.label ?: "Manual")
         }
     }
+
+    internal val visibleStopButton get() = compactStop?.takeIf { it.isShown }
+    internal val visibleCycle get() = cycleBar?.takeIf { it.isShown }?.progress
 
     internal val visibleFigureButton: TextView?
         get() = figureButtons.firstOrNull { it.isShown }
@@ -199,6 +205,15 @@ class OverlayController(
         fold = null
         previousPhase = ClickEngine.Phase.IDLE
         panel = null
+        compactCounter = null
+        compactStop = null
+        cycleBar = null
+        statusTxt = null
+        playBtn = null
+        addBtn = null
+        removeBtn = null
+        lastTaps = -1L
+        lastRender = 0L
         panelParams = null
         profileId = null
     }
@@ -206,6 +221,8 @@ class OverlayController(
     // ───────────────────────── Panel de control ─────────────────────────
 
     private fun createPanel(title: String) {
+        val screen = context.resources.displayMetrics
+        val actionWidth = min(dp(48), (screen.widthPixels-dp(12))/6)
         val bar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -278,7 +295,7 @@ class OverlayController(
         }
         val extras = LinearLayout(context).apply {
             gravity = Gravity.CENTER
-            listOf(config, zone, gesture, add, remove, close).forEach { addView(it, dp(48), dp(44)) }
+            listOf(config, zone, gesture, add, remove, close).forEach { addView(it, actionWidth, dp(48)) }
         }
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -289,8 +306,9 @@ class OverlayController(
             addView(extras)
         }
         status.gravity = Gravity.CENTER
-        status.maxWidth = dp(138)
+        status.minWidth = 0
         status.textSize = 11f
+        status.ellipsize = android.text.TextUtils.TruncateAt.END
         status.contentDescription = "Mostrar u ocultar herramientas"
         status.setOnClickListener {
             extras.visibility = if (extras.visibility == View.GONE) View.VISIBLE else View.GONE
@@ -302,11 +320,11 @@ class OverlayController(
         val expandedFigure = figureButton()
         val compactFigure = figureButton()
         figureButtons = listOf(expandedFigure,compactFigure)
-        status.maxWidth = dp(112)
+        status.maxWidth = min(dp(116),screen.widthPixels-4*actionWidth-dp(28)).coerceAtLeast(dp(48))
         listOf(handle, play, status, expandedFigure, stop).forEachIndexed { i, v ->
             val lp = LinearLayout.LayoutParams(
-                if (v === status) LinearLayout.LayoutParams.WRAP_CONTENT else dp(44),
-                dp(44)
+                if (v === status) LinearLayout.LayoutParams.WRAP_CONTENT else actionWidth,
+                dp(48)
             )
             if (i > 0) lp.marginStart = dp(4)
             bar.addView(v, lp)
@@ -320,14 +338,29 @@ class OverlayController(
             y = (context.resources.displayMetrics.heightPixels * 0.135f).roundToInt()
         }
         val bubble = iconButton("▶", ACCENT, Color.WHITE, "Abrir controles").apply {
-            alpha = 0.78f
+            alpha = 0.95f
             textSize = 15f
             setTextColor(0xFF08222B.toInt())
         }
+        compactCounter = bubble
         container.addView(bubble, dp(48), dp(48))
         bubble.visibility = View.GONE
         container.addView(compactFigure,dp(48),dp(48))
         compactFigure.visibility = View.GONE
+        val cycle = android.widget.ProgressBar(context,null,android.R.attr.progressBarStyleHorizontal).apply {
+            max = ClickEngine.FIGURE_INTERVAL.toInt()
+            progressTintList = android.content.res.ColorStateList.valueOf(ACCENT)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0xFF375364.toInt())
+            visibility = View.GONE
+        }
+        cycleBar = cycle
+        container.addView(cycle,dp(40),dp(8))
+        val finishButton = iconButton("■",0xFF482632.toInt(),0xFFFFA6AC.toInt(),"Detener sesión").apply {
+            visibility = View.GONE
+            setOnClickListener { ClickEngine.stop() }
+        }
+        compactStop = finishButton
+        container.addView(finishButton,dp(48),dp(48))
         val chooser = LinearLayout(context).apply {
             gravity = Gravity.CENTER
             visibility = View.GONE
@@ -341,7 +374,7 @@ class OverlayController(
                 if (small) {
                     oldX = params.x
                     oldY = params.y
-                    params.x = if (params.x > context.resources.displayMetrics.widthPixels/2)
+                    params.x = if (params.x + container.width/2 > screen.widthPixels/2)
                         context.resources.displayMetrics.widthPixels - dp(48) else 0
                 } else {
                     params.x = oldX
@@ -350,19 +383,40 @@ class OverlayController(
                 chooser.visibility = View.GONE
                 bubble.visibility = if (small) View.VISIBLE else View.GONE
                 compactFigure.visibility = bubble.visibility
+                if (!small) {
+                    cycle.visibility = View.GONE
+                    finishButton.visibility = View.GONE
+                }
                 bar.visibility = if (small) View.GONE else View.VISIBLE
                 extras.visibility = bar.visibility
                 wm.updateViewLayout(container, params)
             }
         }
         handle.contentDescription = "Toca para minimizar o arrastra para mover"
-        handle.setOnClickListener { fold?.invoke(true) }
+        handle.setOnClickListener {
+            fold?.invoke(true)
+            lastTaps = -1
+            lastRender = 0
+            if (ClickEngine.state.value.isActive) {
+                compactStop?.visibility = View.VISIBLE
+                render(ClickEngine.state.value)
+            }
+        }
         bubble.setOnClickListener {
             if (ClickEngine.state.value.isActive) togglePlay()
             fold?.invoke(false)
         }
         makeDraggable(bubble, container, params)
         makeDraggable(handle, container, params)
+        container.addOnLayoutChangeListener { v,_,_,_,_,_,_,_,_ ->
+            val x = params.x.coerceIn(0,(screen.widthPixels-v.width).coerceAtLeast(0))
+            val y = params.y.coerceIn(0,(screen.heightPixels-v.height).coerceAtLeast(0))
+            if (v.isAttachedToWindow && (params.x != x || params.y != y)) {
+                params.x = x
+                params.y = y
+                wm.updateViewLayout(v,params)
+            }
+        }
         wm.addView(container, params)
         container.post {
             if (container.isAttachedToWindow && bubble.visibility == View.GONE) {
@@ -381,35 +435,63 @@ class OverlayController(
 
     private var detached = false
     private var lastRender = 0L
+    private var lastTaps = -1L
 
     private fun render(state: ClickEngine.State) {
         // Limitar los redibujados sin retrasar inicio, parada ni cuenta regresiva.
         val now = android.os.SystemClock.uptimeMillis()
-        if (state.phase == ClickEngine.Phase.RUNNING && state.attempts > 0 &&
-            lastRender != 0L && now - lastRender < 200L) return
-        lastRender = if (state.phase == ClickEngine.Phase.RUNNING) now else 0L
         val running = state.isActive
-        frame?.visibility = if (running || editor != null) View.GONE else View.VISIBLE
-        if (running) timingBar?.visibility = View.GONE
-        if (previousPhase != state.phase) {
+        val active = state.phase == ClickEngine.Phase.RUNNING
+        val transition = previousPhase != state.phase
+        val counterOnly = active && !transition && detached
+        if (counterOnly && (state.taps == lastTaps ||
+            (now-lastRender < 300 && state.cycleProgress != ClickEngine.FIGURE_INTERVAL.toInt()))) return
+        lastTaps = state.taps
+        lastRender = now
+        if (transition) {
             if (!running || settings.compact) fold?.invoke(running)
             previousPhase = state.phase
         }
-        val bubble = (panel as? LinearLayout)?.getChildAt(2) as? TextView
-        bubble?.text = if (state.phase == ClickEngine.Phase.RUNNING)
-            "Ⅱ\n${state.taps}" else if (state.phase == ClickEngine.Phase.PREPARING) "…" else if (running) "${state.countdown}" else "▶"
+        val bubble = compactCounter
+        val compact = bubble?.visibility == View.VISIBLE
+        val cycling = figure != null && targets.size >= 3
+        if (compact && active) {
+            bubble?.text = "Ⅱ\n${state.taps}"
+            cycleBar?.apply {
+                visibility = if (cycling) View.VISIBLE else View.GONE
+                progress = state.cycleProgress
+                contentDescription = "Ciclo ${state.cycleProgress} de $max"
+            }
+        } else if (active) {
+            val detail = if (cycling) "${state.cycleProgress}/${ClickEngine.FIGURE_INTERVAL} · ${figure?.label}" else "Manual"
+            val total = state.limit?.let { "${state.taps}/$it" } ?: state.taps.toString()
+            statusTxt?.text = "Android · $total\n$detail"
+        }
+        if (counterOnly) return
+        compactStop?.visibility = if (compact && running) View.VISIBLE else View.GONE
+        if (!active) cycleBar?.apply {
+            visibility = if (compact && running && cycling) View.VISIBLE else View.GONE
+            progress = state.cycleProgress
+        }
+        frame?.visibility = if (running || editor != null) View.GONE else View.VISIBLE
+        if (running) timingBar?.visibility = View.GONE
+        if (!active) bubble?.text = when {
+            state.phase == ClickEngine.Phase.PREPARING -> "…"
+            running -> "${state.countdown}"
+            else -> "▶"
+        }
         bubble?.textSize = if (running) 11f else 15f
-        bubble?.contentDescription = if (running) "Pausar y mostrar controles" else "Mostrar controles"
+        bubble?.contentDescription = if (active) "Pausar y mostrar controles" else if (running) "Cancelar inicio" else "Mostrar controles"
 
         playBtn?.text = if (state.phase == ClickEngine.Phase.RUNNING) "Ⅱ" else if (running) "■" else "▶"
         (playBtn?.background as? GradientDrawable)?.setColor(if (running) STOP_RED else ACCENT)
 
-        statusTxt?.text = when (state.phase) {
+        playBtn?.contentDescription = if (active) "Pausar" else if (running) "Cancelar inicio" else "Iniciar o reanudar"
+        if (!active) statusTxt?.text = when (state.phase) {
             ClickEngine.Phase.PREPARING -> "Preparando puntos…"
             ClickEngine.Phase.PAUSED -> "${state.reason.label}\n${state.attempts} · ▶ reanudar"
             ClickEngine.Phase.COUNTDOWN -> "Empieza en ${state.countdown}…"
-            ClickEngine.Phase.RUNNING ->
-                "Android: ${state.taps}\n${state.attempts}/${state.limit ?: "∞"} intentos"
+            ClickEngine.Phase.RUNNING -> ""
             ClickEngine.Phase.IDLE -> when {
                 state.profileId != profileId || state.reason == ClickEngine.Reason.NONE ->
                     "${targets.size} puntos\n${settings.stopLabel()}"

@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
                 LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
                     enabledInSettings = ClickAccessibilityService.isEnabledInSettings(this@MainActivity)
                 }
-                val permissionOk = connected || enabledInSettings
+                val permissionOk = connected
 
                 // null = pantalla principal; "" = perfil nuevo; id = editar perfil existente.
                 var editing by rememberSaveable { mutableStateOf<String?>(null) }
@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
                     HomeScreen(
                         profiles = profiles,
                         permissionOk = permissionOk,
+                        enabledInSettings = enabledInSettings,
                         onOpenPermission = { ClickAccessibilityService.openAccessibilitySettings(this) },
                         onTemplate = { editing = it.toJson().toString() },
                         onNew = { editing = "" },

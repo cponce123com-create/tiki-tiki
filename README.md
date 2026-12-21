@@ -73,3 +73,9 @@ Inicio rápido usa diez puntos por defecto. Al iniciar desde la cuadrícula ráp
 El panel muestra la preparación antes de enviar gestos. El diagnóstico mide la primera confirmación desde que termina la cuenta atrás y calcula los intervalos entre confirmaciones de Android. Se conservan hasta 128 muestras desde la última reanudación. La duración y el margen de seguridad pueden limitar la frecuencia efectiva. Por ejemplo, con 50 ms de contacto y 96 ms de margen, 40 y 100 ms solicitados pueden resultar en la misma frecuencia. Si se retrasa la confirmación, el motor añade hasta 100 ms de margen al siguiente envío secuencial.
 
 La cuadrícula evalúa diferentes cantidades de filas. El motor comprueba el espacio del marcador y las exclusiones antes de iniciar. Las rotaciones automáticas no reescriben el perfil. Los puntos arrastrados conservan el modo manual. Los perfiles con dimensiones de referencia adaptan puntos y zonas a la pantalla. Revisa los perfiles antiguos sin dimensiones antes de usarlos en otra pantalla.
+
+### Versión de prueba 2.6.0
+
+Inicio muestra una vista previa de los puntos antes de abrir el panel. Perfiles reúne las configuraciones guardadas y el editor. Herramientas incluye las pruebas, las copias y el historial. En el panel compacto puedes pulsar el contador para pausar, el símbolo de la figura para cambiarla y el cuadrado para detener la sesión. La barra indica el avance del ciclo de 200 contactos cuando hay una figura activa.
+
+Las métricas usan una ventana de hasta 128 intervalos. Durante la ejecución el resumen se actualiza como máximo una vez cada dos segundos y se recalcula al pausar o finalizar. El contador sigue contando cada contacto confirmado por Android.

@@ -31,3 +31,32 @@ assert received == expected, received
 assert lines.count("CLICK") == 488, lines
 print("488/488 clics recibidos, incluidos el inicio y la rotación tras 200 contactos")
 PY
+
+# Comprobar los tres destinos en el emulador desechable.
+adb shell am start -W -n pe.tikitiki.app.preview/pe.tikitiki.app.MainActivity
+python3 - <<'PY'
+import re, subprocess, time, xml.etree.ElementTree as ET
+
+def locate(label, alternative_prefix=None):
+    for _ in range(4):
+        time.sleep(.6)
+        subprocess.run(["adb","shell","uiautomator","dump","/sdcard/tiki-nav.xml"],check=True)
+        tree = ET.fromstring(subprocess.check_output(["adb","exec-out","cat","/sdcard/tiki-nav.xml"]))
+        for node in tree.iter("node"):
+            if node.get("text") == label or node.get("content-desc") == label or (alternative_prefix and node.get("text","").startswith(alternative_prefix)):
+                return [int(i) for i in re.findall(r"\d+",node.get("bounds"))]
+    raise AssertionError(label)
+
+def tap(label):
+    x,y,r,b = locate(label)
+    subprocess.run(["adb","shell","input","tap",str((x+r)//2),str((y+b)//2)],check=True)
+
+locate("INICIO RÁPIDO")
+tap("Perfiles")
+locate("Nuevo perfil", alternative_prefix="Guardados · ")
+tap("Herramientas")
+locate("Tu espacio")
+tap("Inicio")
+locate("INICIO RÁPIDO")
+print("Navegación comprobada en Inicio, Perfiles y Herramientas")
+PY

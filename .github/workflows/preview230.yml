@@ -1,0 +1,23 @@
+name: Publicar APK de prueba 2.3.0
+on:
+  push:
+    branches: [dist/preview-230]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50713008335
+          name: tiki-tiki-apk
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          echo '231a20d98543071484611f56cc5872c4daaae67dc6f44afe73dfc909e50e2012  tiki-tiki.apk' | sha256sum -c -
+          mv tiki-tiki.apk Tiki230.apk
+          gh release create v2.3.0-preview Tiki230.apk --repo "$GITHUB_REPOSITORY" --target 5bfad48d5cbd0d950e784c249509e7378273f470 --prerelease --title 'Tiki-Tiki 2.3.0 Preview' --notes 'APK de prueba del PR #14. SHA-256 231a20d98543071484611f56cc5872c4daaae67dc6f44afe73dfc909e50e2012'

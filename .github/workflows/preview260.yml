@@ -20,4 +20,4 @@ jobs:
           set -eu
           echo '5ec232c3985725b75b2f4cbc84855c9ebfebfe68fe1be20fae17703066c148e7  tiki-tiki.apk' | sha256sum -c -
           mv tiki-tiki.apk Tiki260.apk
-          gh release create v2.6.0-preview Tiki260.apk --repo "$GITHUB_REPOSITORY" --target 36583e6b135a535a3475b2b767ff00ce1115df9a --prerelease --title 'Tiki-Tiki 2.6.0 Preview' --notes 'APK de prueba del PR #17. SHA-256 5ec232c3985725b75b2f4cbc84855c9ebfebfe68fe1be20fae17703066c148e7'
+          gh release create v2.6.0-preview Tiki260.apk --repo "$GITHUB_REPOSITORY" --target 36583e6b135a535a3475b2b767ff00ce1115df9a --prerelease --title 'Tiki-Tiki 2.6.0 Preview' --notes 'APK de prueba del PR #17. Prueba en Android 14 con 488 de 488 clics recibidos. Exporta tus perfiles antes de desinstalar una versión con otra firma. SHA-256 5ec232c3985725b75b2f4cbc84855c9ebfebfe68fe1be20fae17703066c148e7'

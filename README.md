@@ -30,9 +30,9 @@ Tras configurar, ejecuta Compilar APK en main. Solo se publica si pasan las prue
 
 1. Abre Tiki-Tiki y toca **Activar permiso**. Busca Tiki-Tiki en Accesibilidad y actívalo.
 2. Crea un perfil: número de puntos, velocidad, duración del toque, cuándo detener y cuenta regresiva.
-3. Toca **Iniciar**. Aparece el panel flotante y la app se va al fondo.
-4. Abre la app donde quieres tocar, arrastra los círculos numerados a su lugar y presiona **▶**.
-5. Para detener: **■** en el panel o **Bajar volumen**.
+3. Toca **Abrir TikTok**. Se abre la aplicación estándar de TikTok.
+4. En el panel de TikTok, arrastra los círculos numerados a su lugar y presiona **▶**.
+5. Para detener: **■** en el panel o apaga la pantalla.
 
 Las posiciones de los puntos se guardan solas en el perfil.
 
@@ -52,7 +52,7 @@ app/src/main/java/pe/tikitiki/app/
 
 Los perfiles nuevos alternan los puntos por defecto. Para actualizar un perfil existente activa **Secuencial** en su editor. Con intervalo común, la velocidad se reparte entre los puntos. En simultáneo un solo gesto puede contener varios contactos.
 
-El límite cuenta contactos intentados para evitar reintentos indefinidos. Un rechazo, una cancelación o una respuesta ausente detienen la sesión. Bajar volumen impide nuevos envíos. El gesto en curso puede finalizar sin confirmación en el resumen.
+El límite cuenta contactos intentados para evitar reintentos indefinidos. Un rechazo, una cancelación o una respuesta ausente detienen la sesión. Apagar la pantalla impide nuevos envíos. El gesto en curso puede finalizar sin confirmación en el resumen.
 
 En **Zona de prueba** se distinguen contactos de clics breves individuales sin arrastre. Entra en **Diagnóstico y prueba externa** para comparar manualmente con la calculadora o compartir el resumen de la última sesión en memoria. La aplicación no lee el contenido de otras ventanas. Un gesto completado no certifica la acción de otra app.
 
@@ -79,3 +79,25 @@ La cuadrícula evalúa diferentes cantidades de filas. El motor comprueba el esp
 Inicio muestra una vista previa de los puntos antes de abrir el panel. Perfiles reúne las configuraciones guardadas y el editor. Herramientas incluye las pruebas, las copias y el historial. En el panel compacto puedes pulsar el contador para pausar, el símbolo de la figura para cambiarla y el cuadrado para detener la sesión. La barra indica el avance del ciclo de 200 contactos cuando hay una figura activa.
 
 Las métricas usan una ventana de hasta 128 intervalos. Durante la ejecución el resumen se actualiza como máximo una vez cada dos segundos y se recalcula al pausar o finalizar. El contador sigue contando cada contacto confirmado por Android.
+
+### 2.7.0 · Sesiones por aplicación
+
+Activa el servicio tras leer el aviso, selecciona un perfil y confirma una app para esa sesión. Pulsa ▶ en el destino. El panel se cierra al detectar otra app, apagar la pantalla o pulsar ✕. Herramientas permite mantener el servicio conectado tras cerrar el panel. Desde 2.7.3 se conserva el permiso de forma predeterminada. La pausa conserva la sesión. Al llegar al límite programado, usa ✕ para cerrar el panel.
+
+No uses Tiki-Tiki en apps financieras. Los eventos de ventana pueden retrasarse o faltar y los gestos ya enviados pueden terminar. La desconexión no garantiza que otra app admita tener instalado un automatizador. No se filtran teclas físicas. La lista de actividades de inicio se consulta localmente para elegir destino y no se guarda. Se desactiva la copia automática de Android. Usa Copias para exportar tus perfiles.
+
+Antes de publicar en Play, validar en Android 16 y en un dispositivo físico, revisar las políticas vigentes, completar la declaración de Accesibilidad con vídeo del consentimiento, política de privacidad y ficha de seguridad de datos. No declarar la app como herramienta de discapacidad. El APK de prueba no es una versión firmada para producción.
+
+### 2.7.1 · Acceso directo a TikTok
+
+Solo se consulta com.zhiliaoapp.musically. No se genera una lista de aplicaciones. Los eventos de cambio de ventana permiten detectar la salida de TikTok sin leer el contenido de las ventanas. La zona de prueba propia sigue disponible. Se espera una ventana de TikTok estable antes de añadir el panel. Si Android bloquea la apertura, abre TikTok manualmente en 30 segundos. Si la espera vence, vuelve a intentarlo. Los gestos solo empiezan al pulsar ▶. Al salir de TikTok se cierra la sesión. La desconexión automática de Accesibilidad sigue activada por defecto en Herramientas.
+
+### 2.7.2 · LIVE izquierda
+
+La zona rápida va del 2 al 67 % del ancho y del 33 al 67 % del alto. El tercio derecho queda libre de puntos automáticos. Se reubica la cuadrícula rápida centrada original y se respetan los perfiles manuales y personalizados. Las plantillas y las copias importadas pueden conservar posiciones anteriores. Revisa la zona antes de iniciar si cambia la disposición del LIVE.
+
+En Inicio se puede abrir la ficha del sistema para revisar las restricciones. Android controla la instalación y el acceso a Accesibilidad. El acceso directo no concede permisos ni modifica los ajustes.
+
+### 2.7.3 · Detener y volver a empezar en TikTok
+
+■ detiene la ronda y deja disponibles los puntos y el botón ▶ sin desconectar Accesibilidad. ▶ empieza una ronda nueva desde cero. La pausa conserva el contador y el progreso. ✕ cierra el panel. Herramientas → Mantener Accesibilidad activa controla si se conserva el servicio al cerrar, salir de TikTok o apagar la pantalla. El botón Desconectar de Inicio apaga el servicio de forma explícita.

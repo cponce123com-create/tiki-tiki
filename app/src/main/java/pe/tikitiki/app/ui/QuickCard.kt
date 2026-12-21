@@ -110,6 +110,7 @@ fun QuickCard(saved: Profile?, enabled: Boolean, open: (Profile) -> Unit, permis
         val mode = when {
             count < 3 -> "Las figuras necesitan tres puntos"
             chosen.manual -> "Manual · pulsa M en el panel para activar figuras"
+            chosen.name == "LIVE izquierda" && chosen.zone == quick.zone -> "LIVE izquierda · Figuras cada 200 toques"
             else -> "Figuras cada 200 toques"
         }
         Button(onClick={
@@ -119,7 +120,7 @@ fun QuickCard(saved: Profile?, enabled: Boolean, open: (Profile) -> Unit, permis
             }
         },modifier=Modifier.fillMaxWidth().height(50.dp),shape=RoundedCornerShape(16.dp),
             colors=ButtonDefaults.buttonColors(containerColor=mint,contentColor=Color(0xFF092431))) {
-            Text(if(enabled) "Abrir panel flotante" else "Activar accesibilidad",fontWeight=FontWeight.Bold)
+            Text(if(enabled) "Abrir TikTok" else "Activar accesibilidad",fontWeight=FontWeight.Bold)
         }
         Text("$mode\nPausa desde el panel · Toca un número para ajustar su intervalo.",color=muted,fontSize=13.sp,lineHeight=19.sp)
     }

@@ -24,6 +24,8 @@ object ProfileStore {
         if (::prefs.isInitialized) return
         prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         _profiles.value = load()
+        val density = context.resources.displayMetrics.density
+        persist(_profiles.value.map { QuickLayout.alignDefault(it,density) })
     }
 
     fun history(): List<String> {

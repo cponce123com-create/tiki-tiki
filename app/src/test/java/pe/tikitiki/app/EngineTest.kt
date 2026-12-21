@@ -103,6 +103,29 @@ class EngineTest {
         assertEquals(0L, state.taps)
     }
 
+    @Test fun reinicioInmediatoAislaLaRespuestaDeLaRondaDetenida() {
+        lateinit var anterior: (Boolean) -> Unit
+        start { _, _, done -> anterior = done; true }
+        scheduler.runCurrent()
+        ClickEngine.stop()
+        assertEquals(ClickEngine.Reason.MANUAL,state.reason)
+        lateinit var actual: (Boolean) -> Unit
+        start(profile.copy(stopValue=1)) { batch, _, done ->
+            assertSame(points.first(),batch.single())
+            actual = done
+            true
+        }
+        scheduler.runCurrent()
+        anterior(true)
+        scheduler.runCurrent()
+        assertTrue(state.isActive)
+        assertEquals(0L,state.taps)
+        actual(true)
+        scheduler.advanceUntilIdle()
+        assertEquals(1L,state.taps)
+        assertEquals(ClickEngine.Reason.LIMIT,state.reason)
+    }
+
     @Test fun ignoraRespuestaTrasParar() {
         lateinit var finish: (Boolean) -> Unit
         start { _, _, done -> finish = done; true }

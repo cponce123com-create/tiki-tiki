@@ -51,6 +51,12 @@ class MainActivity : ComponentActivity() {
                 LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
                     enabledInSettings = ClickAccessibilityService.isEnabledInSettings(this@MainActivity)
                 }
+                androidx.compose.runtime.LaunchedEffect(connected) {
+                    if (!connected) {
+                        kotlinx.coroutines.delay(500)
+                        enabledInSettings = ClickAccessibilityService.isEnabledInSettings(this@MainActivity)
+                    }
+                }
                 val permissionOk = connected
 
                 // null = pantalla principal; "" = perfil nuevo; id = editar perfil existente.
@@ -85,7 +91,7 @@ class MainActivity : ComponentActivity() {
                         profiles = profiles,
                         permissionOk = permissionOk,
                         enabledInSettings = enabledInSettings,
-                        onOpenPermission = { ClickAccessibilityService.openAccessibilitySettings(this) },
+                        onOpenPermission = { explainAccess() },
                         onTemplate = { editing = it.toJson().toString() },
                         onNew = { editing = "" },
                         onEdit = { editing = it.id },
@@ -99,20 +105,40 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun explainAccess() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Accesibilidad para Tiki-Tiki")
+            .setMessage("Tiki-Tiki identifica la app activa mediante eventos de ventana y muestra un panel para ejecutar los toques y gestos que configures. También permite probar toques dentro de Tiki-Tiki. No lee el contenido de la pantalla ni envía estos datos a terceros. El único destino externo es TikTok. Al salir, los toques se detienen. El servicio queda activo por defecto hasta que pulses Desconectar. Puedes cancelar o desactivar el servicio en Ajustes.")
+            .setNegativeButton("Cancelar",null)
+            .setPositiveButton("Acepto, abrir Ajustes") { _,_ ->
+                ClickAccessibilityService.openAccessibilitySettings(this)
+            }.show()
+    }
+
     private fun startProfile(id: String) {
-        val service = ClickAccessibilityService.instance
-        if (service == null) {
-            Toast.makeText(this, "Primero activa el permiso de accesibilidad", Toast.LENGTH_LONG).show()
-            ClickAccessibilityService.openAccessibilitySettings(this)
+        val service = ClickAccessibilityService.instance ?: return explainAccess()
+        val launch = packageManager.getLaunchIntentForPackage(ClickAccessibilityService.TIKTOK)
+        if (launch?.component?.packageName != ClickAccessibilityService.TIKTOK) {
+            Toast.makeText(this,"No se encontró TikTok. Verifica que esté instalado y habilitado.",Toast.LENGTH_LONG).show()
             return
         }
-        if (service.openPanel(id)) {
-            Toast.makeText(
-                this,
-                "Panel listo. Abre la app donde quieres tocar y presiona ▶",
-                Toast.LENGTH_LONG
-            ).show()
+        if (!service.openPanel(id)) {
+            Toast.makeText(this,"Revisa el perfil y Accesibilidad",Toast.LENGTH_LONG).show()
+            return
+        }
+        // Si el sistema bloquea el lanzamiento, permitir que el usuario abra TikTok manualmente.
+        fun fallback() {
+            if (!service.awaitingTikTok || isFinishing || isDestroyed || !hasWindowFocus()) return
+            Toast.makeText(this,"Abre TikTok en los próximos 30 segundos para mostrar el panel.",Toast.LENGTH_LONG).show()
             moveTaskToBack(true)
+        }
+        try {
+            startActivity(launch)
+            window.decorView.postDelayed({ fallback() },1500)
+        } catch (_: android.content.ActivityNotFoundException) {
+            fallback()
+        } catch (_: SecurityException) {
+            fallback()
         }
     }
 }

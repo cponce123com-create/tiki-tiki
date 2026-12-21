@@ -313,7 +313,7 @@ fun EditorScreen(
             }
 
             // ── Parada ──
-            Section("¿Cuándo detener?", "Siempre puedes parar con ■ o con Bajar volumen.") {
+            Section("¿Cuándo detener?", "Siempre puedes parar con ■ o apagando la pantalla.") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(stopMode == StopMode.NEVER, { stopMode = StopMode.NEVER }, { Text("Yo lo detengo") })
                     FilterChip(stopMode == StopMode.AFTER_TAPS, { stopMode = StopMode.AFTER_TAPS }, { Text("Tras N intentos") })

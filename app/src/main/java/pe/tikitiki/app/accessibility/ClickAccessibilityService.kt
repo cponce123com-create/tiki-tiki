@@ -15,7 +15,7 @@ import android.graphics.Point
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.view.KeyEvent
+
 import android.view.accessibility.AccessibilityEvent
 import android.widget.Toast
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,7 +37,7 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
 
     private val screenOff = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_SCREEN_OFF) { dismissGesture(); ClickEngine.stop(ClickEngine.Reason.SCREEN) }
+            if (intent.action == Intent.ACTION_SCREEN_OFF) endSession(ClickEngine.Reason.SCREEN)
         }
     }
 
@@ -54,7 +54,7 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
         ProfileStore.init(this)
         ClickEngine.onFinished = ProfileStore::record
         instance = this
-        overlay = OverlayController(this, this, ::showGesture)
+        overlay = OverlayController(this, this, { endSession(ClickEngine.Reason.MANUAL) }, ::showGesture)
         _connected.value = true
     }
 
@@ -71,8 +71,9 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
     }
 
     private fun showGesture(zone: Zone) {
+        if (!allowed()) return
         dismissGesture()
-        val view = ManualGesture(this, zone, ::confirmRoute, ::dismissGesture)
+        val view = ManualGesture(this, zone, ::confirmRoute) { endSession(ClickEngine.Reason.MANUAL) }
         gestureWindows.addView(view, WindowManager.LayoutParams(-1,-1,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -89,9 +90,10 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
             pending = false
             generation++
             Toast.makeText(this,message,Toast.LENGTH_SHORT).show()
+            endSession(ClickEngine.Reason.MANUAL)
         }
         fun send(previous: GestureDescription.StrokeDescription? = null) {
-            if (token != generation) return
+            if (token != generation || !allowed()) return
             val hold = route.kind == MotionKind.DRAG && previous == null
             val path = Path().apply {
                 moveTo(route.a.x.toFloat(),route.a.y.toFloat())
@@ -116,42 +118,83 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
     }
 
     private var foreground: String? = null
+    private var destination: String? = null
+    private var waitingProfile: String? = null
+    internal val awaitingTikTok get() = waitingProfile != null
+    private val expiry = Runnable {
+        if (waitingProfile != null) {
+            clearSession(ClickEngine.Reason.WINDOW)
+            Toast.makeText(this,"No se detectó TikTok. Vuelve a Tiki-Tiki y pulsa Abrir TikTok.",Toast.LENGTH_LONG).show()
+        }
+    }
+    private var showScheduled = false
+    private val showWhenStable = Runnable {
+        showScheduled = false
+        val id = waitingProfile ?: return@Runnable
+        if (foreground != destination || destination == null) return@Runnable
+        val profile = ProfileStore.get(id)
+        waitingProfile = null
+        main.removeCallbacks(expiry)
+        if (profile != null && allowed()) overlay?.show(profile)
+        else clearSession(ClickEngine.Reason.WINDOW)
+    }
+    internal val currentPanel get() = overlay?.takeIf { it.isShowing }
+    private fun allowed() = instance === this && destination != null &&
+        destination == foreground && waitingProfile == null &&
+        getSystemService(android.os.PowerManager::class.java)?.isInteractive == true &&
+        getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == false
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        val next = event.packageName?.toString() ?: return
+        if (instance !== this || event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val next = event.packageName?.toString()
         if (next == packageName && event.className?.toString() != pe.tikitiki.app.MainActivity::class.java.name) return
-        if (foreground != next) dismissGesture()
-        if (foreground != next && ClickEngine.state.value.phase != ClickEngine.Phase.IDLE) {
+        foreground = next?.takeIf { it == destination || it == packageName }
+        if (waitingProfile != null) {
+            // El lanzador y el splash pueden alternarse. No autorizar gestos durante la transición.
+            if (next != destination) {
+                main.removeCallbacks(showWhenStable)
+                showScheduled = false
+            }
+            else if (!showScheduled) {
+                showScheduled = true
+                main.postDelayed(showWhenStable,350)
+            }
+        } else if (destination != null && next != destination) {
+            endSession(ClickEngine.Reason.WINDOW)
+        } else if (destination == null && next != packageName && ClickEngine.state.value.isActive) {
             ClickEngine.stop(ClickEngine.Reason.WINDOW)
         }
-        foreground = next
+    }
+
+    private fun clearSession(reason: ClickEngine.Reason) {
+        main.removeCallbacks(showWhenStable)
+        showScheduled = false
+        destination = null
+        waitingProfile = null
+        main.removeCallbacks(expiry)
+        dismissGesture()
+        ClickEngine.stop(reason)
+        overlay?.hide()
+    }
+
+    private fun endSession(reason: ClickEngine.Reason) {
+        val close = destination != null && autoOff(this)
+        clearSession(reason)
+        if (close) turnOff()
+    }
+
+    fun turnOff() {
+        if (instance !== this) return
+        shutdown()
+        disableSelf()
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        dismissGesture()
-        ClickEngine.stop(ClickEngine.Reason.ROTATION)
-        overlay?.hide()
+        clearSession(ClickEngine.Reason.ROTATION)
     }
 
-    override fun onInterrupt() {
-        dismissGesture()
-        ClickEngine.stop(ClickEngine.Reason.INTERRUPTED)
-    }
-
-    /** Botón de pánico: Bajar volumen detiene los toques. */
-    override fun onKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && (manual != null || pending || ClickEngine.state.value.phase != ClickEngine.Phase.IDLE)) {
-            if (event.action == KeyEvent.ACTION_DOWN) {
-                dismissGesture()
-                ClickEngine.stop()
-                Toast.makeText(this, "Toques detenidos", Toast.LENGTH_SHORT).show()
-            }
-            return true
-        }
-        return false
-    }
+    override fun onInterrupt() = clearSession(ClickEngine.Reason.INTERRUPTED)
 
     override fun onUnbind(intent: Intent?): Boolean {
         shutdown()
@@ -165,27 +208,41 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
     }
 
     private fun shutdown() {
-        dismissGesture()
-        ClickEngine.stop(ClickEngine.Reason.INTERRUPTED)
-        overlay?.hide()
+        if (instance !== this) return
+        clearSession(ClickEngine.Reason.INTERRUPTED)
+        main.removeCallbacksAndMessages(null)
         overlay = null
         if (instance === this) instance = null
         _connected.value = false
     }
 
     /** Abre el panel flotante con el perfil indicado. */
-    fun canRunLocalCheck() = overlay?.isShowing != true && !pending && manual == null &&
+    fun canRunLocalCheck() = destination == null && overlay?.isShowing != true && !pending && manual == null &&
         ClickEngine.state.value.phase == ClickEngine.Phase.IDLE
 
-    fun openPanel(profileId: String): Boolean {
-        val profile = ProfileStore.get(profileId) ?: return false
-        dismissGesture()
-        overlay?.show(profile) ?: return false
+    fun openPanel(profileId: String) = awaitDestination(profileId,TIKTOK)
+
+    private fun awaitDestination(profileId: String, target: String): Boolean {
+        if (instance !== this || target.isBlank() || target == packageName ||
+            ProfileStore.get(profileId) == null || overlay == null) return false
+        clearSession(ClickEngine.Reason.MANUAL)
+        destination = target
+        waitingProfile = profileId
+        main.postDelayed(expiry, 32000)
         return true
     }
 
-    // El motor llama desde el hilo principal. No dejar gestos en cola al parar.
+    fun localTap(points: List<Point>, durationMs: Long, onResult: (Boolean) -> Unit): Boolean {
+        if (instance !== this || destination != null || foreground != packageName) return false
+        return dispatchPoints(points,durationMs,onResult)
+    }
+
     override fun tap(points: List<Point>, durationMs: Long, onResult: (Boolean) -> Unit): Boolean {
+        if (!allowed()) return false
+        return dispatchPoints(points,durationMs,onResult)
+    }
+
+    private fun dispatchPoints(points: List<Point>, durationMs: Long, onResult: (Boolean) -> Unit): Boolean {
         if (points.size > GestureDescription.getMaxStrokeCount()) return false
         val builder = GestureDescription.Builder()
         points.forEach { p ->
@@ -200,6 +257,11 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
     }
 
     companion object {
+        const val TIKTOK = "com.zhiliaoapp.musically"
+        fun autoOff(context: Context) = context.getSharedPreferences("safety",0).getBoolean("autoOff",false)
+        fun setAutoOff(context: Context, value: Boolean) =
+            context.getSharedPreferences("safety",0).edit().putBoolean("autoOff",value).apply()
+
         @Volatile
         var instance: ClickAccessibilityService? = null
             private set

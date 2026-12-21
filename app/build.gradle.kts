@@ -6,15 +6,15 @@ plugins {
 
 android {
     namespace = "pe.tikitiki.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "pe.tikitiki.app"
         testInstrumentationRunner = "pe.tikitiki.app.DeliveryProbe"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 16
-        versionName = "2.6.0"
+        targetSdk = 36
+        versionCode = 20
+        versionName = "2.7.3"
     }
 
     testOptions.unitTests.isIncludeAndroidResources = true

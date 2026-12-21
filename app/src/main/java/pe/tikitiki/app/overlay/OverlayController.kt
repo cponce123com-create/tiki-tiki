@@ -38,6 +38,7 @@ import kotlin.math.roundToInt
 class OverlayController(
     private val context: Context,
     private val dispatcher: ClickEngine.TapDispatcher,
+    private val finishSession: (() -> Unit)? = null,
     private val openGesture: (Zone) -> Unit,
 ) {
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -50,6 +51,8 @@ class OverlayController(
     private var playBtn: TextView? = null
     private var compactCounter: TextView? = null
     private var cycleBar: android.widget.ProgressBar? = null
+    private var closeButton: TextView? = null
+    private var expandedStop: TextView? = null
     private var compactStop: TextView? = null
     private var statusTxt: TextView? = null
     private var addBtn: TextView? = null
@@ -70,7 +73,11 @@ class OverlayController(
         }
     }
 
+    internal val visiblePlayButton get() = playBtn?.takeIf { it.isShown }
+    internal val visibleCompactCounter get() = compactCounter?.takeIf { it.isShown }
+    internal val visibleCloseButton get() = closeButton?.takeIf { it.isShown }
     internal val visibleStopButton get() = compactStop?.takeIf { it.isShown }
+        ?: expandedStop?.takeIf { it.isShown }
     internal val visibleCycle get() = cycleBar?.takeIf { it.isShown }?.progress
 
     internal val visibleFigureButton: TextView?
@@ -191,7 +198,7 @@ class OverlayController(
         ClickEngine.stop()
         scope?.cancel()
         scope = null
-        targets.forEach { (v, _) -> runCatching { wm.removeView(v) } }
+        targets.forEach { (v, _) -> runCatching { wm.removeViewImmediate(v) } }
         frame?.takeIf { it.isAttachedToWindow }?.let { wm.removeViewImmediate(it) }
         frame = null
         frameParams = null
@@ -199,13 +206,15 @@ class OverlayController(
         selected = -1
         targets.clear()
         detached = false
-        panel?.let { runCatching { wm.removeView(it) } }
+        panel?.let { runCatching { wm.removeViewImmediate(it) } }
         figureButtons = emptyList()
         placed = emptyList()
         fold = null
         previousPhase = ClickEngine.Phase.IDLE
         panel = null
         compactCounter = null
+        closeButton = null
+        expandedStop = null
         compactStop = null
         cycleBar = null
         statusTxt = null
@@ -256,12 +265,14 @@ class OverlayController(
             setOnClickListener { removePoint() }
         }
         val close = iconButton("✕", Color.TRANSPARENT, Color.parseColor("#CCFFFFFF"), "Cerrar panel").apply {
-            setOnClickListener { hide() }
+            setOnClickListener { finishSession?.invoke() ?: hide() }
         }
 
-        val stop = iconButton("■", STOP_RED, Color.WHITE, "Finalizar").apply {
+        val stop = iconButton("■", STOP_RED, Color.WHITE, "Detener toques y conservar el panel").apply {
             setOnClickListener { ClickEngine.stop() }
         }
+        closeButton = close
+        expandedStop = stop
         val zone = iconButton("Zona", 0xFF1F3D50.toInt(), ACCENT, "Editar zona").apply {
             textSize = 13f
             setOnClickListener { editZone() }
@@ -355,7 +366,7 @@ class OverlayController(
         }
         cycleBar = cycle
         container.addView(cycle,dp(40),dp(8))
-        val finishButton = iconButton("■",0xFF482632.toInt(),0xFFFFA6AC.toInt(),"Detener sesión").apply {
+        val finishButton = iconButton("■",0xFF482632.toInt(),0xFFFFA6AC.toInt(),"Detener toques y conservar el panel").apply {
             visibility = View.GONE
             setOnClickListener { ClickEngine.stop() }
         }
@@ -615,7 +626,7 @@ class OverlayController(
     }
 
     private fun closeEditor() {
-        editor?.let { wm.removeView(it) }
+        editor?.let { wm.removeViewImmediate(it) }
         editor = null
         panel?.visibility = View.VISIBLE
         render(ClickEngine.state.value)
@@ -718,7 +729,7 @@ class OverlayController(
         }
         showFigure(null)
         val (v, _) = targets.removeAt(targets.lastIndex)
-        runCatching { wm.removeView(v) }
+        runCatching { wm.removeViewImmediate(v) }
         savePositions()
         render(ClickEngine.state.value)
     }

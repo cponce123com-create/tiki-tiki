@@ -14,7 +14,7 @@ object ClickEngine {
 
     enum class Reason(val label: String) {
         NONE("En espera"), MANUAL("Parada manual"), LIMIT("Límite alcanzado"),
-        TIME("Tiempo agotado"), USER_PAUSE("Pausa manual"), CHECKPOINT("Pausa programada"),
+        TIME("Tiempo agotado"), USER_PAUSE("Pausa manual"),
         WINDOW("Cambio de app"), SCREEN("Pantalla apagada"), INTERRUPTED("Interrupción"),
         ROTATION("Cambio de pantalla"), CANCELLED("Android canceló"),
         REJECTED("Android rechazó"), TIMEOUT("Sin respuesta"), BLOCKED("Panel sobre punto"), NOT_READY("Panel sin preparar")
@@ -54,7 +54,7 @@ object ClickEngine {
         fun tap(points: List<Point>, durationMs: Long, onResult: (Boolean) -> Unit): Boolean
     }
 
-    private const val FIGURE_INTERVAL = 500L
+    private const val FIGURE_INTERVAL = 200L
     private var wakePause = CompletableDeferred<Unit>()
     private data class Resume(val points: List<Point>, val timing: Profile?)
     private var resumeGate: CompletableDeferred<Resume>? = null
@@ -100,8 +100,6 @@ object ClickEngine {
         val n = positions.size
         count = n
         wakePause = CompletableDeferred()
-        val interval = profile.pauseEvery.takeIf { it > 0 }?.toLong() ?: Long.MAX_VALUE
-        var checkpoint = interval
         val intervals = LongArray(n) { profile.intervalFor(it) }
         var common = profile.sameInterval
         // En secuencial esperamos la confirmación y el margen antes del siguiente envío.
@@ -138,12 +136,10 @@ object ClickEngine {
                 while (isActive && stats.attempts < max) {
                     val now = clock()
                     if (now >= deadline) { reason = Reason.TIME; break }
-                    if (stats.attempts >= checkpoint || wakePause.isCompleted) {
-                        val scheduled = stats.attempts >= checkpoint
-                        if (scheduled) checkpoint += interval
+                    if (wakePause.isCompleted) {
                         val gate = CompletableDeferred<Resume>()
                         resumeGate = gate
-                        current.value = stats.copy(phase = Phase.PAUSED, reason = if (scheduled) Reason.CHECKPOINT else Reason.USER_PAUSE)
+                        current.value = stats.copy(phase = Phase.PAUSED, reason = Reason.USER_PAUSE)
                         val updated = gate.await()
                         pendingPoints = null
                         activePoints = updated.points
@@ -186,7 +182,7 @@ object ClickEngine {
                             break
                         }
                         if (rotate && batch.size.toLong() >= remaining) break
-                        if (stats.attempts + batch.size >= minOf(max, checkpoint)) break
+                        if (stats.attempts + batch.size >= max) break
                     }
                     ready = now + if (profile.sequential && common)
                         intervals[0] else Profile.MIN_INTERVAL_MS

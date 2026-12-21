@@ -87,7 +87,6 @@ fun EditorScreen(
     }
     var duration by rememberSaveable { mutableStateOf(base.tapDurationMs) }
     var stopMode by rememberSaveable { mutableStateOf(base.stopMode) }
-    var pauseText by rememberSaveable { mutableStateOf(base.pauseEvery.toString()) }
     var stopText by rememberSaveable { mutableStateOf(base.stopValue.toString()) }
     var delaySec by rememberSaveable { mutableIntStateOf(base.startDelaySec) }
 
@@ -116,7 +115,6 @@ fun EditorScreen(
             sameInterval = sameInterval,
             intervalMs = intervalMs,
             tapDurationMs = duration,
-            pauseEvery = pauseText.toIntOrNull() ?: 0,
             stopMode = stopMode,
             stopValue = stopText.toIntOrNull()?.coerceIn(1, 1_000_000) ?: 100,
             startDelaySec = delaySec,
@@ -186,15 +184,6 @@ fun EditorScreen(
             )
 
             // ── Puntos ──
-            Section("Parada y pausas", build().stopLabel() + " · " +
-                (pauseText.toIntOrNull()?.takeIf { it > 0 }?.let { "Pausa cada $it" } ?: "Sin pausa automática")) {
-                if (stopMode != StopMode.NEVER || (pauseText.toIntOrNull() ?: 0) > 0) {
-                    androidx.compose.material3.OutlinedButton(onClick = {
-                        stopMode = StopMode.NEVER
-                        pauseText = "0"
-                    }) { Text("Solo parada manual") }
-                }
-            }
             Section("Plantillas", "Elige una base y ajusta los valores antes de guardar.") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("Individual", "Multipunto", "Por zona", "Accesible", "Prueba").forEachIndexed { i, label ->
@@ -208,7 +197,6 @@ fun EditorScreen(
                             intervalText = if (i == 3) "1000" else "500"
                             stopMode = Profile.templateStop(i == 4)
                             stopText = if (i == 4) "10" else "100"
-                            pauseText = "0"
                             markerSize = if (i == 3) 52 else 36
                             opacity = if (i == 3) 100 else 65
                             numbered = true
@@ -322,15 +310,6 @@ fun EditorScreen(
             }
 
             // ── Parada ──
-            Section("Pausa para mover puntos", "0 desactiva la pausa. Reanuda con ▶ o finaliza con ■. Usa Zona en el panel para dibujar.") {
-                OutlinedTextField(
-                    value = pauseText,
-                    onValueChange = { if (it.isEmpty() || it.toIntOrNull() in 0..1000000) pauseText = it },
-                    label = { Text("Cada N contactos (ej. 1000)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true
-                )
-            }
             Section("¿Cuándo detener?", "Siempre puedes parar con ■ o con Bajar volumen.") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(stopMode == StopMode.NEVER, { stopMode = StopMode.NEVER }, { Text("Yo lo detengo") })

@@ -66,4 +66,4 @@ Muchas apps y redes sociales prohíben la interacción automatizada en sus térm
 
 ### Rotación de figuras
 
-Con tres o más puntos en una figura dentro de una zona rectangular, el panel alterna figuras cada 500 contactos confirmados por Android. Omite las que se superponen al panel o no caben. Arrastra un punto para pasar a manual y pulsa el botón M para volver a las figuras. El contador de la sesión se conserva.
+Inicio rápido usa diez puntos por defecto. Al iniciar desde la cuadrícula rápida se activa la siguiente figura válida. La pausa es manual desde el panel. Con tres o más puntos en una figura dentro de una zona rectangular, el panel alterna figuras cada 200 contactos confirmados por Android. Omite las que se superponen al panel o no caben. Arrastra un punto para pasar a manual y pulsa el botón M para volver a las figuras. El contador de la sesión se conserva.

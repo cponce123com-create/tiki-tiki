@@ -26,17 +26,23 @@ class QuickLayoutTest {
     @Test fun presets() {
         assertEquals(listOf(40L,100L,150L),QuickLayout.speeds)
         assertEquals(50L,p.tapDurationMs)
-        assertEquals(0,p.pauseEvery)
+        assertEquals(10,QuickLayout.DEFAULT_COUNT)
     }
     @Test fun upgradeQuick() {
-        assertEquals(p,QuickLayout.migrate(p.copy(tapDurationMs=20,pauseEvery=1000)))
+        assertEquals(p,QuickLayout.migrate(p.copy(tapDurationMs=20),1000,2))
     }
     @Test fun upgradeImported() {
-        assertEquals(p.copy(id="restored"),QuickLayout.migrate(p.copy(id="restored",tapDurationMs=20,pauseEvery=1000)))
+        assertEquals(p.copy(id="restored"),QuickLayout.migrate(p.copy(id="restored",tapDurationMs=20),1000,2))
     }
     @Test fun preservesCustom() {
-        val custom = p.copy(id="advanced",name="Otro",tapDurationMs=20,pauseEvery=1000)
-        assertEquals(custom,QuickLayout.migrate(custom))
+        val custom = p.copy(id="advanced",name="Otro",tapDurationMs=20)
+        assertEquals(custom,QuickLayout.migrate(custom,1000))
+    }
+    @Test fun actualizaSoloLaCuadriculaAntigua() {
+        assertEquals(10,QuickLayout.migrate(p,0).points.size)
+        assertEquals(p,QuickLayout.migrate(p,0,2))
+        val moved = p.copy(points=p.points.reversed())
+        assertEquals(moved,QuickLayout.migrate(moved,0))
     }
     @Test fun perPoint() {
         val changed = QuickLayout.setInterval(p,1,150)

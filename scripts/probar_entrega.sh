@@ -21,9 +21,13 @@ grep -q DELIVERY_OK probe.log
 python3 - <<'PY'
 lines = open("received.log").read().splitlines()
 received = [line for line in lines if line.startswith("UP ")]
-expected = [f"UP {x} {y}" for y in (531,749) for x in (177,360,542)] * 12
-expected += expected[:6] + ["UP 360 462", "UP 477 640", "UP 594 818", "UP 360 818", "UP 126 818", "UP 243 640"]
+triangle6 = [(360,462),(477,640),(594,818),(360,818),(126,818),(243,640)]
+diamond6 = [(360,462),(477,551),(594,640),(477,729),(360,818),(126,640)]
+triangle10 = [(360,462),(438,581),(516,699),(594,818),(477,818),
+              (360,818),(243,818),(126,818),(204,699),(282,581)]
+expected = [f"UP {x} {y}" for x,y in
+            triangle6*13 + diamond6 + triangle10*20 + [(360,462),(438,521)]]
 assert received == expected, received
-assert lines.count("CLICK") == 84, lines
-print("84/84 clics recibidos en la segunda aplicación, en orden y posición correctos")
+assert lines.count("CLICK") == 286, lines
+print("286/286 clics recibidos, incluidos el inicio y la rotación tras 200 contactos")
 PY

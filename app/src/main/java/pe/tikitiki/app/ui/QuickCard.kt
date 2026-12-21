@@ -20,7 +20,7 @@ import pe.tikitiki.app.data.*
 @Composable
 fun QuickCard(saved: Profile?, enabled: Boolean, open: (Profile) -> Unit, permission: () -> Unit) {
     val metrics = LocalContext.current.resources.displayMetrics
-    var count by rememberSaveable { mutableIntStateOf(saved?.points?.size?.coerceIn(1,10) ?: 6) }
+    var count by rememberSaveable { mutableIntStateOf(saved?.points?.size?.coerceIn(1,10) ?: QuickLayout.DEFAULT_COUNT) }
     var speed by rememberSaveable { mutableLongStateOf(saved?.intervalMs?.takeIf { it in QuickLayout.speeds } ?: 100L) }
     var varied by rememberSaveable { mutableStateOf(saved?.sameInterval == false) }
     val quick = QuickLayout.create(metrics.widthPixels,metrics.heightPixels,count,speed,varied && count>1)
@@ -52,7 +52,7 @@ fun QuickCard(saved: Profile?, enabled: Boolean, open: (Profile) -> Unit, permis
             Switch(checked=varied,onCheckedChange={ varied=it },colors=SwitchDefaults.colors(checkedTrackColor=mint,checkedThumbColor=Color(0xFF112B39)))
         }
         if (varied && count>1) Text(chosen.points.map { it.intervalMs }.joinToString(" · ")+" ms",color=mint)
-        Text("Margen de 64 ms tras cada gesto · sin pausa automática\nToca un número para ajustar su intervalo.",color=muted,fontSize=13.sp,lineHeight=19.sp)
+        Text("Figuras cada 200 toques · Pausa desde el panel\nToca un número para ajustar su intervalo.",color=muted,fontSize=13.sp,lineHeight=19.sp)
         Button(onClick={
             if (!enabled) permission() else {
                 ProfileStore.save(chosen)

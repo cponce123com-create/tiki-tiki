@@ -18,8 +18,6 @@ data class Profile(
     val id: String = UUID.randomUUID().toString(),
     val name: String = "Mi perfil",
     val points: List<TapPoint> = emptyList(),
-    /** true = todos los puntos usan [intervalMs]; false = cada punto usa su propio intervalo. */
-    val pauseEvery: Int = 0,
     val markerSize: Int = 36,
     val opacity: Int = 65,
     val numbered: Boolean = true,
@@ -51,7 +49,7 @@ data class Profile(
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("name", name)
-        put("pauseEvery", pauseEvery)
+        put("quickDefaults", 2)
         put("markerSize", markerSize)
         put("opacity", opacity)
         put("numbered", numbered)
@@ -90,11 +88,10 @@ data class Profile(
                 val p = arr.getJSONObject(i)
                 TapPoint(p.getInt("x"), p.getInt("y"), p.optLong("intervalMs", DEFAULT_INTERVAL_MS))
             }
-            return Profile(
+            val profile = Profile(
                 id = o.getString("id"),
                 name = o.optString("name", "Mi perfil"),
                 points = pts,
-                pauseEvery = o.optInt("pauseEvery", 0).coerceIn(0, 1000000),
                 markerSize = o.optInt("markerSize", 36).coerceIn(28, 52),
                 opacity = o.optInt("opacity", 65).coerceIn(10, 100),
                 numbered = o.optBoolean("numbered", true),
@@ -110,6 +107,7 @@ data class Profile(
                 stopValue = o.optInt("stopValue", 100),
                 startDelaySec = o.optInt("startDelaySec", 3),
             )
+            return QuickLayout.migrate(profile, o.optInt("pauseEvery", 0), o.optInt("quickDefaults", 0))
         }
 
         /** Posición inicial del punto número [index], repartidos en el centro de la pantalla. */

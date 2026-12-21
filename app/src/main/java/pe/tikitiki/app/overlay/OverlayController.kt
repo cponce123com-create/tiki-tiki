@@ -401,7 +401,7 @@ class OverlayController(
             ClickEngine.Phase.PAUSED -> "${state.reason.label}\n${state.attempts} · ▶ reanudar"
             ClickEngine.Phase.COUNTDOWN -> "Empieza en ${state.countdown}…"
             ClickEngine.Phase.RUNNING ->
-                "Toques: ${state.taps}\n${state.attempts}/${state.limit ?: "∞"} intentos"
+                "Android: ${state.taps}\n${state.attempts}/${state.limit ?: "∞"} intentos"
             ClickEngine.Phase.IDLE -> when {
                 state.profileId != profileId || state.reason == ClickEngine.Reason.NONE ->
                     "${targets.size} puntos\n${settings.stopLabel()}"
@@ -469,6 +469,7 @@ class OverlayController(
             // Tras plegarse o moverse, el panel puede ocupar un punto que antes estaba libre.
             val location = IntArray(2)
             ClickEngine.start(profile, points, object : ClickEngine.TapDispatcher {
+                private var firstStart = true
                 override fun rotatesFigures() = figure != null && targets.size >= 3
                 override fun advanceFigure() = changeFigure()
 
@@ -485,8 +486,14 @@ class OverlayController(
                     }
                     // Dejar que Android retire las superficies de entrada antes del primer DOWN.
                     kotlinx.coroutines.delay(150)
-                    return detached && viewReady() &&
-                        ClickEngine.reposition(id, placed.map { Point(it.x,it.y) })
+                    if (!detached || !viewReady()) return false
+                    // Aplicar la misma transición que el botón antes del primer envío.
+                    // Respetar los puntos manuales y la figura al reanudar.
+                    if (firstStart && id == QuickLayout.ID && figure == Figure.GRID && targets.size >= 3) {
+                        changeFigure()
+                    }
+                    firstStart = false
+                    return ClickEngine.reposition(id, placed.map { Point(it.x,it.y) })
                 }
 
                 private fun viewReady() = panel?.isAttachedToWindow == true &&

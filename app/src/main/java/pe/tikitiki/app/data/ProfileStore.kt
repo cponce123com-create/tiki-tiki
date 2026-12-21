@@ -23,7 +23,7 @@ object ProfileStore {
     fun init(context: Context) {
         if (::prefs.isInitialized) return
         prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        _profiles.value = load().map(QuickLayout::migrate)
+        _profiles.value = load()
     }
 
     fun history(): List<String> {
@@ -47,7 +47,7 @@ object ProfileStore {
     fun restore(batch: List<Profile>) {
         require(batch.isNotEmpty() && batch.map { it.id }.distinct().size == batch.size)
         require(batch.none { get(it.id) != null })
-        persist(_profiles.value + batch.map(QuickLayout::migrate))
+        persist(_profiles.value + batch)
     }
 
     @Synchronized

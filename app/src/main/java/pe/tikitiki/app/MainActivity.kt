@@ -51,6 +51,12 @@ class MainActivity : ComponentActivity() {
                 LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
                     enabledInSettings = ClickAccessibilityService.isEnabledInSettings(this@MainActivity)
                 }
+                androidx.compose.runtime.LaunchedEffect(connected) {
+                    if (!connected) {
+                        kotlinx.coroutines.delay(500)
+                        enabledInSettings = ClickAccessibilityService.isEnabledInSettings(this@MainActivity)
+                    }
+                }
                 val permissionOk = connected
 
                 // null = pantalla principal; "" = perfil nuevo; id = editar perfil existente.
@@ -85,7 +91,7 @@ class MainActivity : ComponentActivity() {
                         profiles = profiles,
                         permissionOk = permissionOk,
                         enabledInSettings = enabledInSettings,
-                        onOpenPermission = { ClickAccessibilityService.openAccessibilitySettings(this) },
+                        onOpenPermission = { explainAccess() },
                         onTemplate = { editing = it.toJson().toString() },
                         onNew = { editing = "" },
                         onEdit = { editing = it.id },
@@ -99,20 +105,27 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun explainAccess() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Accesibilidad para Tiki-Tiki")
+            .setMessage("Tiki-Tiki identifica la app activa mediante eventos de ventana y muestra un panel para ejecutar los toques y gestos que configures. También permite probar toques dentro de Tiki-Tiki. No lee el contenido de la pantalla ni envía estos datos a terceros. La selección de destino dura una sesión. Puedes cancelar o desactivar el servicio en Ajustes.")
+            .setNegativeButton("Cancelar",null)
+            .setPositiveButton("Acepto, abrir Ajustes") { _,_ ->
+                ClickAccessibilityService.openAccessibilitySettings(this)
+            }.show()
+    }
+
     private fun startProfile(id: String) {
-        val service = ClickAccessibilityService.instance
-        if (service == null) {
-            Toast.makeText(this, "Primero activa el permiso de accesibilidad", Toast.LENGTH_LONG).show()
-            ClickAccessibilityService.openAccessibilitySettings(this)
-            return
-        }
-        if (service.openPanel(id)) {
-            Toast.makeText(
-                this,
-                "Panel listo. Abre la app donde quieres tocar y presiona ▶",
-                Toast.LENGTH_LONG
-            ).show()
-            moveTaskToBack(true)
+        if (ClickAccessibilityService.instance == null) return explainAccess()
+        pe.tikitiki.app.ui.chooseDestination(this) { intent ->
+            val service = ClickAccessibilityService.instance
+            val target = intent.component?.packageName
+            if (service == null || target == null || !service.openPanel(id,target)) {
+                Toast.makeText(this,"Revisa el perfil y Accesibilidad",Toast.LENGTH_LONG).show()
+            } else if (runCatching { startActivity(intent) }.isFailure) {
+                service.cancelLaunch()
+                Toast.makeText(this,"No se pudo abrir la app elegida",Toast.LENGTH_LONG).show()
+            }
         }
     }
 }

@@ -119,7 +119,7 @@ fun QuickCard(saved: Profile?, enabled: Boolean, open: (Profile) -> Unit, permis
             }
         },modifier=Modifier.fillMaxWidth().height(50.dp),shape=RoundedCornerShape(16.dp),
             colors=ButtonDefaults.buttonColors(containerColor=mint,contentColor=Color(0xFF092431))) {
-            Text(if(enabled) "Abrir panel flotante" else "Activar accesibilidad",fontWeight=FontWeight.Bold)
+            Text(if(enabled) "Elegir app y abrir panel" else "Activar accesibilidad",fontWeight=FontWeight.Bold)
         }
         Text("$mode\nPausa desde el panel · Toca un número para ajustar su intervalo.",color=muted,fontSize=13.sp,lineHeight=19.sp)
     }

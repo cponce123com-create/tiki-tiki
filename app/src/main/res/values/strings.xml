@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Tiki-Tiki</string>
-    <string name="accessibility_description">Tiki-Tiki usa este permiso solo para tocar la pantalla en los puntos que tú colocas, cuando tú presionas ▶ en el panel flotante. No lee el contenido de tu pantalla ni recopila datos. Presiona Bajar volumen para detener los toques en cualquier momento.</string>
+    <string name="accessibility_description">Tiki-Tiki identifica la app activa para limitar los gestos al destino elegido. No lee el contenido de la pantalla. Pulsa ■ para finalizar o apaga la pantalla.</string>
 </resources>

@@ -6,7 +6,7 @@ adb shell wm size 720x1280
 adb shell wm density 320
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb shell am start -W -n pe.tikitiki.app.preview.test/pe.tikitiki.receiver.ProbeActivity
+
 sleep 2
 adb logcat -c
 adb shell am instrument -w pe.tikitiki.app.preview.test/pe.tikitiki.app.DeliveryProbe > probe.log &
@@ -14,10 +14,15 @@ pid=$!
 sleep 3
 adb shell settings put secure enabled_accessibility_services pe.tikitiki.app.preview/pe.tikitiki.app.accessibility.ClickAccessibilityService
 adb shell settings put secure accessibility_enabled 1
+for i in {1..50}; do
+    if adb logcat -d -v raw -s TikiGate:I | grep -q READY_FOR_RECEIVER; then break; fi
+    sleep 0.25
+done
+adb shell am start -W -n pe.tikitiki.app.preview.test/pe.tikitiki.receiver.ProbeActivity
 wait "$pid"
 cat probe.log
 adb logcat -d -v raw -s TikiProbe:I | tee received.log
-grep -q DELIVERY_OK probe.log
+grep -q AUTO_OFF_OK probe.log
 python3 - <<'PY'
 lines = open("received.log").read().splitlines()
 received = [line for line in lines if line.startswith("UP ")]

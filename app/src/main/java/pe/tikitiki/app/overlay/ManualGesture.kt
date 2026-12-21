@@ -120,7 +120,7 @@ class ManualGesture(context: Context, private val zone: Zone,
             simulation?.cancel()
             confirmed = true
             runButton.text = "Confirmar"
-            hint.text = "Se enviará un único gesto · volumen − cancela antes del envío"
+            hint.text = "Se enviará un único gesto · apaga la pantalla para cancelar"
         } else {
             runButton.isEnabled = false
             execute(real)

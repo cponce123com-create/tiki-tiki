@@ -199,7 +199,7 @@ private fun PermissionCard(ok: Boolean, onOpen: () -> Unit, enabledInSettings: B
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.CheckCircle, null, tint = Success)
                 Spacer(Modifier.width(12.dp))
-                Text("Todo listo. Elige un perfil y presiona Iniciar.", fontWeight = FontWeight.Medium)
+                Text("Todo listo. Elige un perfil y presiona Abrir TikTok.", fontWeight = FontWeight.Medium)
             }
         }
     } else {
@@ -339,7 +339,7 @@ private fun ProfileCard(
             ) {
                 Icon(Icons.Filled.PlayArrow, null)
                 Spacer(Modifier.width(8.dp))
-                Text("Iniciar", style = MaterialTheme.typography.titleSmall)
+                Text("Abrir TikTok", style = MaterialTheme.typography.titleSmall)
             }
         }
     }
@@ -365,7 +365,7 @@ private fun TestCard(onTest: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text("Zona de prueba", fontWeight = FontWeight.Bold)
                 Text(
-                    "Comprueba que los toques llegan antes de usarlo en otra app.",
+                    "Comprueba que los toques llegan antes de usarlo en TikTok.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

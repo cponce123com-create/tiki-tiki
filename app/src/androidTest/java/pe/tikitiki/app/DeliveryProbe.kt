@@ -39,9 +39,27 @@ class DeliveryProbe : Instrumentation() {
             runOnMainSync {
                 check(ClickAccessibilityService.autoOff(service))
                 ProfileStore.save(initial)
-                check(!service.openPanel(initial.id,service.packageName))
+                check(service.openPanel(initial.id))
+                check(service.awaitingTikTok && service.currentPanel == null)
                 check(!service.tap(listOf(android.graphics.Point(360,462)),50L) {})
-                check(service.openPanel(initial.id,receiver))
+                fun window(name: String) {
+                    val event = android.view.accessibility.AccessibilityEvent.obtain(
+                        android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
+                    event.packageName = name
+                    service.onAccessibilityEvent(event)
+                }
+                window("com.zhiliaoapp.musically")
+                window("example.launcher")
+                window("com.zhiliaoapp.musically.lite")
+            }
+            SystemClock.sleep(600)
+            runOnMainSync {
+                check(service.awaitingTikTok && service.currentPanel == null)
+                check(!service.tap(listOf(android.graphics.Point(360,462)),50L) {})
+                // El receptor aislado sustituye a TikTok solo dentro de esta prueba.
+                val arm = service.javaClass.getDeclaredMethod("awaitDestination",String::class.java,String::class.java)
+                arm.isAccessible = true
+                check(arm.invoke(service,initial.id,receiver) == true)
                 check(!service.tap(listOf(android.graphics.Point(360,462)),50L) {})
                 android.util.Log.i("TikiGate","READY_FOR_RECEIVER")
             }

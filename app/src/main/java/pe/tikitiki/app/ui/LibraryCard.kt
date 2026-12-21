@@ -91,7 +91,7 @@ fun LibraryCard(profiles: List<Profile>, edit: (Profile) -> Unit, test: () -> Un
                         Text("1. Elige una plantilla y guarda el perfil.")
                         Text("2. Activa Accesibilidad solo para la versión que vas a usar.")
                         Text("3. En Zona, arrastra o toca dos esquinas. Distribuye los puntos y guarda.")
-                        Text("4. Prueba los puntos aquí antes de abrir otra app. Pulsa ■ para finalizar.")
+                        Text("4. Prueba los puntos aquí antes de abrir TikTok. Pulsa ■ para finalizar.")
                         Text("5. En Gesto puedes simular el recorrido. Confirmar ejecuta una sola vez.")
                         Text("Antes de desinstalar, exporta una copia fuera de la app.")
                         Button({ screen = ""; test() }) { Text("Abrir prueba") }

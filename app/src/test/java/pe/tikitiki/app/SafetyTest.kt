@@ -48,7 +48,7 @@ class SafetyTest {
             val points = listOf(Point(240,360))
             assertFalse(service.tap(points,50L) { fail() })
             assertFalse(service.localTap(points,50L) { fail() })
-            assertFalse(service.openPanel("unknown","example.test"))
+            assertFalse(service.openPanel("unknown"))
         } finally {
             controller.destroy()
         }

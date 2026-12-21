@@ -108,7 +108,7 @@ class MainActivity : ComponentActivity() {
     private fun explainAccess() {
         android.app.AlertDialog.Builder(this)
             .setTitle("Accesibilidad para Tiki-Tiki")
-            .setMessage("Tiki-Tiki identifica la app activa mediante eventos de ventana y muestra un panel para ejecutar los toques y gestos que configures. También permite probar toques dentro de Tiki-Tiki. No lee el contenido de la pantalla ni envía estos datos a terceros. La selección de destino dura una sesión. Puedes cancelar o desactivar el servicio en Ajustes.")
+            .setMessage("Tiki-Tiki identifica la app activa mediante eventos de ventana y muestra un panel para ejecutar los toques y gestos que configures. También permite probar toques dentro de Tiki-Tiki. No lee el contenido de la pantalla ni envía estos datos a terceros. El único destino externo es TikTok. Al detectar que sales, se detienen los toques. Puedes cancelar o desactivar el servicio en Ajustes.")
             .setNegativeButton("Cancelar",null)
             .setPositiveButton("Acepto, abrir Ajustes") { _,_ ->
                 ClickAccessibilityService.openAccessibilitySettings(this)
@@ -116,16 +116,29 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startProfile(id: String) {
-        if (ClickAccessibilityService.instance == null) return explainAccess()
-        pe.tikitiki.app.ui.chooseDestination(this) { intent ->
-            val service = ClickAccessibilityService.instance
-            val target = intent.component?.packageName
-            if (service == null || target == null || !service.openPanel(id,target)) {
-                Toast.makeText(this,"Revisa el perfil y Accesibilidad",Toast.LENGTH_LONG).show()
-            } else if (runCatching { startActivity(intent) }.isFailure) {
-                service.cancelLaunch()
-                Toast.makeText(this,"No se pudo abrir la app elegida",Toast.LENGTH_LONG).show()
-            }
+        val service = ClickAccessibilityService.instance ?: return explainAccess()
+        val launch = packageManager.getLaunchIntentForPackage(ClickAccessibilityService.TIKTOK)
+        if (launch?.component?.packageName != ClickAccessibilityService.TIKTOK) {
+            Toast.makeText(this,"No se encontró TikTok. Verifica que esté instalado y habilitado.",Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!service.openPanel(id)) {
+            Toast.makeText(this,"Revisa el perfil y Accesibilidad",Toast.LENGTH_LONG).show()
+            return
+        }
+        // Si el sistema bloquea el lanzamiento, permitir que el usuario abra TikTok manualmente.
+        fun fallback() {
+            if (!service.awaitingTikTok || isFinishing || isDestroyed || !hasWindowFocus()) return
+            Toast.makeText(this,"Abre TikTok en los próximos 30 segundos para mostrar el panel.",Toast.LENGTH_LONG).show()
+            moveTaskToBack(true)
+        }
+        try {
+            startActivity(launch)
+            window.decorView.postDelayed({ fallback() },1500)
+        } catch (_: android.content.ActivityNotFoundException) {
+            fallback()
+        } catch (_: SecurityException) {
+            fallback()
         }
     }
 }

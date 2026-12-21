@@ -30,8 +30,8 @@ Tras configurar, ejecuta Compilar APK en main. Solo se publica si pasan las prue
 
 1. Abre Tiki-Tiki y toca **Activar permiso**. Busca Tiki-Tiki en Accesibilidad y actívalo.
 2. Crea un perfil: número de puntos, velocidad, duración del toque, cuándo detener y cuenta regresiva.
-3. Toca **Iniciar**, elige una app y confirma el destino de la sesión.
-4. En el panel de la app elegida, arrastra los círculos numerados a su lugar y presiona **▶**.
+3. Toca **Abrir TikTok**. Se abre la aplicación estándar de TikTok.
+4. En el panel de TikTok, arrastra los círculos numerados a su lugar y presiona **▶**.
 5. Para detener: **■** en el panel o apaga la pantalla.
 
 Las posiciones de los puntos se guardan solas en el perfil.
@@ -87,3 +87,7 @@ Activa el servicio tras leer el aviso, selecciona un perfil y confirma una app p
 No uses Tiki-Tiki en apps financieras. Los eventos de ventana pueden retrasarse o faltar y los gestos ya enviados pueden terminar. La desconexión no garantiza que otra app admita tener instalado un automatizador. No se filtran teclas físicas. La lista de actividades de inicio se consulta localmente para elegir destino y no se guarda. Se desactiva la copia automática de Android. Usa Copias para exportar tus perfiles.
 
 Antes de publicar en Play, validar en Android 16 y en un dispositivo físico, revisar las políticas vigentes, completar la declaración de Accesibilidad con vídeo del consentimiento, política de privacidad y ficha de seguridad de datos. No declarar la app como herramienta de discapacidad. El APK de prueba no es una versión firmada para producción.
+
+### 2.7.1 · Acceso directo a TikTok
+
+Solo se consulta com.zhiliaoapp.musically. No se genera una lista de aplicaciones. Los eventos de cambio de ventana permiten detectar la salida de TikTok sin leer el contenido de las ventanas. La zona de prueba propia sigue disponible. Se espera una ventana de TikTok estable antes de añadir el panel. Si Android bloquea la apertura, abre TikTok manualmente en 30 segundos. Si la espera vence, vuelve a intentarlo. Los gestos solo empiezan al pulsar ▶. Al salir de TikTok se cierra la sesión. La desconexión automática de Accesibilidad sigue activada por defecto en Herramientas.

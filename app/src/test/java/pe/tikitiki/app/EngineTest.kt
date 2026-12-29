@@ -128,7 +128,7 @@ class EngineTest {
         ClickEngine.start(profile.withSpeed(Profile.FAST_MS).copy(stopValue=22),points,object : ClickEngine.TapDispatcher {
             override fun tap(points: List<Point>, durationMs: Long, onResult: (Boolean) -> Unit) = error("Se esperaba una serie")
             override fun series(points: List<Point>, durationMs: Long, spacingMs: Long, onResult: (Boolean) -> Unit): Boolean {
-                assertEquals(20L,durationMs)
+                assertEquals(10L,durationMs)
                 assertEquals(80L,spacingMs)
                 times.add(scheduler.currentTime)
                 sizes.add(points.size)

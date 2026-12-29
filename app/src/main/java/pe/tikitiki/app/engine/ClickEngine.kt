@@ -66,7 +66,7 @@ object ClickEngine {
 
     // Grupos cortos: una pausa espera como mucho el grupo en curso.
     internal const val SERIES_SIZE = 5
-    private const val SERIES_REST = 60L
+    private const val SERIES_REST = 70L
     internal const val MAX_CANCELLED = 5
     private const val CANCEL_REST = 700L
 

@@ -81,7 +81,7 @@ class QuickLayoutTest {
         assertEquals(listOf(100L,150L,40L,100L,150L,40L),q.points.map { it.intervalMs })
     }
     @Test fun duracionCompartidaConElMotor() {
-        assertEquals(20L,p.withSpeed(Profile.FAST_MS).effectiveDuration())
+        assertEquals(10L,p.withSpeed(Profile.FAST_MS).effectiveDuration())
         assertTrue(p.withSpeed(Profile.FAST_MS).timingSummary().contains("80 ms"))
         assertEquals(50L,p.withSpeed(Profile.NORMAL_MS).effectiveDuration())
         assertTrue(p.withSpeed(Profile.NORMAL_MS).timingSummary().contains("150 ms"))

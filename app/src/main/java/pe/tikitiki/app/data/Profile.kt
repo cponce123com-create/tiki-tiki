@@ -124,8 +124,8 @@ data class Profile(
         fun templateStop(isTest: Boolean) = if (isTest) StopMode.AFTER_TAPS else StopMode.NEVER
 
         const val FAST_MS = 80L
-        // El receptor necesita unos 60 ms libres entre contactos para no perder clics.
-        const val SERIES_CONTACT_MS = 20L
+        // El receptor necesita más de 64 ms libres entre contactos para no perder clics.
+        const val SERIES_CONTACT_MS = 10L
         const val NORMAL_MS = 150L
         val SPEEDS = listOf(FAST_MS,NORMAL_MS)
         fun speedName(ms: Long) = if (inSeries(ms)) "Rápida" else "Normal"

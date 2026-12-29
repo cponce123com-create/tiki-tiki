@@ -64,7 +64,8 @@ data class Profile(
         val half = shortestMs.coerceAtLeast(MIN_INTERVAL_MS)/2
         // En serie el contacto debe terminar antes del siguiente. Uno a uno se espera la confirmación.
         val series = sequential && sameInterval && inSeries(shortestMs)
-        return tapDurationMs.coerceIn(1,if (sequential && !series) maxOf(50L,half) else half)
+        if (series) return tapDurationMs.coerceIn(1,minOf(SERIES_CONTACT_MS,half))
+        return tapDurationMs.coerceIn(1,if (sequential) maxOf(50L,half) else half)
     }
 
     fun timingSummary(): String {
@@ -122,7 +123,9 @@ data class Profile(
     companion object {
         fun templateStop(isTest: Boolean) = if (isTest) StopMode.AFTER_TAPS else StopMode.NEVER
 
-        const val FAST_MS = 60L
+        const val FAST_MS = 80L
+        // El receptor necesita unos 60 ms libres entre contactos para no perder clics.
+        const val SERIES_CONTACT_MS = 20L
         const val NORMAL_MS = 150L
         val SPEEDS = listOf(FAST_MS,NORMAL_MS)
         fun speedName(ms: Long) = if (inSeries(ms)) "Rápida" else "Normal"

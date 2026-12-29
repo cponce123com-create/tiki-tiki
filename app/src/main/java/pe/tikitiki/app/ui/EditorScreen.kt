@@ -244,7 +244,7 @@ fun EditorScreen(
             }
 
             // ── Duración del toque ──
-            Section("Duración de cada toque", "Corto funciona para casi todo. En Rápida el contacto dura como máximo 30 ms.") {
+            Section("Duración de cada toque", "Corto funciona para casi todo. En Rápida el contacto dura como máximo 20 ms.") {
                 Text(build().timingSummary(),style=MaterialTheme.typography.bodySmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DURATION_PRESETS.forEach { (label, ms) ->

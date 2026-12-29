@@ -47,7 +47,7 @@ class QuickLayoutTest {
     }
 
     @Test fun presets() {
-        assertEquals(listOf(60L,150L),Profile.SPEEDS)
+        assertEquals(listOf(80L,150L),Profile.SPEEDS)
         assertEquals(50L,p.tapDurationMs)
         assertEquals(10,QuickLayout.DEFAULT_COUNT)
     }
@@ -81,8 +81,8 @@ class QuickLayoutTest {
         assertEquals(listOf(100L,150L,40L,100L,150L,40L),q.points.map { it.intervalMs })
     }
     @Test fun duracionCompartidaConElMotor() {
-        assertEquals(30L,p.withSpeed(Profile.FAST_MS).effectiveDuration())
-        assertTrue(p.withSpeed(Profile.FAST_MS).timingSummary().contains("60 ms"))
+        assertEquals(20L,p.withSpeed(Profile.FAST_MS).effectiveDuration())
+        assertTrue(p.withSpeed(Profile.FAST_MS).timingSummary().contains("80 ms"))
         assertEquals(50L,p.withSpeed(Profile.NORMAL_MS).effectiveDuration())
         assertTrue(p.withSpeed(Profile.NORMAL_MS).timingSummary().contains("150 ms"))
     }

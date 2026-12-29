@@ -128,8 +128,8 @@ class EngineTest {
         ClickEngine.start(profile.withSpeed(Profile.FAST_MS).copy(stopValue=22),points,object : ClickEngine.TapDispatcher {
             override fun tap(points: List<Point>, durationMs: Long, onResult: (Boolean) -> Unit) = error("Se esperaba una serie")
             override fun series(points: List<Point>, durationMs: Long, spacingMs: Long, onResult: (Boolean) -> Unit): Boolean {
-                assertEquals(30L,durationMs)
-                assertEquals(60L,spacingMs)
+                assertEquals(20L,durationMs)
+                assertEquals(80L,spacingMs)
                 times.add(scheduler.currentTime)
                 sizes.add(points.size)
                 points.forEach { p -> order.add(this@EngineTest.points.indexOfFirst { it === p }) }
@@ -141,7 +141,7 @@ class EngineTest {
         assertEquals(List(22) { it%5 },order)
         assertEquals(listOf(5,5,5,5,2),sizes)
         assertEquals(22L,state.taps)
-        assertTrue(times.drop(1).zipWithNext().all { (a,b) -> b-a in 300L..320L })
+        assertTrue(times.drop(1).zipWithNext().all { (a,b) -> b-a in 400L..420L })
     }
 
     @Test fun pausaPorOtraAppConservaElContador() {

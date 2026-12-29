@@ -77,7 +77,7 @@ fun LibraryCard(profiles: List<Profile>, edit: (Profile) -> Unit, test: () -> Un
                         listOf("Individual","Multipunto","Por zona","Accesible","Prueba").forEachIndexed { i,label ->
                             OutlinedButton({
                                 val m = context.resources.displayMetrics
-                                val interval = if (i == 3) 1000L else 500L
+                                val interval = Profile.NORMAL_MS
                                 val p = Profile(name=label,intervalMs=interval,
                                     points=List(listOf(1,5,3,1,1)[i]) { Profile.defaultPoint(it,m.widthPixels,m.heightPixels,interval) },
                                     markerSize=if (i==3) 52 else 36, opacity=if (i==3) 100 else 65,

@@ -54,7 +54,7 @@ object ProfileBackup {
             require((z.holes + listOfNotNull(z.area)).all { s ->
                 s.pts.all { it.x in 0..32768 && it.y in 0..32768 }
             })
-            p.copy(id = UUID.randomUUID().toString())
+            p.simplified().copy(id = UUID.randomUUID().toString())
         }
     }
 }

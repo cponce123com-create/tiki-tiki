@@ -54,6 +54,7 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
         ProfileStore.init(this)
         ClickEngine.onFinished = ProfileStore::record
         instance = this
+        lastConfig = android.content.res.Configuration(resources.configuration)
         overlay = OverlayController(this, this, { endSession(ClickEngine.Reason.MANUAL) }, ::showGesture)
         _connected.value = true
     }
@@ -127,6 +128,15 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
             Toast.makeText(this,"No se detectó TikTok. Vuelve a Tiki-Tiki y pulsa Abrir TikTok.",Toast.LENGTH_LONG).show()
         }
     }
+    private var lastConfig: android.content.res.Configuration? = null
+    private var lastCancel = 0L
+    // El usuario abrió la cortina del sistema: seguir solo cuando TikTok recupere el foco.
+    private var held = false
+    private val resumeHeld = Runnable {
+        val s = ClickEngine.state.value
+        if (allowed() && s.phase == ClickEngine.Phase.PAUSED && s.reason == ClickEngine.Reason.WINDOW)
+            currentPanel?.togglePlay()
+    }
     private var showScheduled = false
     private val showWhenStable = Runnable {
         showScheduled = false
@@ -148,6 +158,12 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
         if (instance !== this || event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val next = event.packageName?.toString()
         if (next == packageName && event.className?.toString() != pe.tikitiki.app.MainActivity::class.java.name) return
+        // Solo una actividad a pantalla completa reemplaza a TikTok. Los avisos de mensajes,
+        // el teclado, el volumen y las burbujas son ventanas flotantes que no la sustituyen.
+        if (next != destination && next != packageName && !event.isFullScreen) {
+            if (next == SYSTEM_UI && android.os.SystemClock.uptimeMillis()-lastCancel < 1500L) hold()
+            return
+        }
         foreground = next?.takeIf { it == destination || it == packageName }
         if (waitingProfile != null) {
             // El lanzador y el splash pueden alternarse. No autorizar gestos durante la transición.
@@ -159,14 +175,37 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
                 showScheduled = true
                 main.postDelayed(showWhenStable,350)
             }
-        } else if (destination != null && next != destination) {
-            endSession(ClickEngine.Reason.WINDOW)
+        } else if (destination != null && next == destination) {
+            overlay?.setSuspended(false)
+            if (held) {
+                held = false
+                main.postDelayed(resumeHeld,500)
+            }
+        } else if (destination != null) {
+            // Abrir Tiki-Tiki o elegir la desconexión automática cierra la sesión.
+            // Al pasar a otra app se conserva en pausa hasta volver.
+            if (next == packageName || autoOff(this) || currentPanel == null) endSession(ClickEngine.Reason.WINDOW)
+            else {
+                held = false
+                main.removeCallbacks(resumeHeld)
+                dismissGesture()
+                overlay?.setSuspended(true)
+            }
         } else if (destination == null && next != packageName && ClickEngine.state.value.isActive) {
             ClickEngine.stop(ClickEngine.Reason.WINDOW)
         }
     }
 
+    /** Un toque del usuario seguido de una ventana del sistema suele ser la cortina abierta. */
+    private fun hold() {
+        if (destination == null || ClickEngine.state.value.phase != ClickEngine.Phase.RUNNING) return
+        held = true
+        ClickEngine.pause(ClickEngine.Reason.WINDOW)
+    }
+
     private fun clearSession(reason: ClickEngine.Reason) {
+        held = false
+        main.removeCallbacks(resumeHeld)
         main.removeCallbacks(showWhenStable)
         showScheduled = false
         destination = null
@@ -191,10 +230,21 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        clearSession(ClickEngine.Reason.ROTATION)
+        // El modo oscuro, el teclado o el idioma no mueven los puntos. El tamaño y el giro sí.
+        val geometry = android.content.pm.ActivityInfo.CONFIG_ORIENTATION or
+            android.content.pm.ActivityInfo.CONFIG_SCREEN_SIZE or
+            android.content.pm.ActivityInfo.CONFIG_SMALLEST_SCREEN_SIZE or
+            android.content.pm.ActivityInfo.CONFIG_DENSITY
+        val changes = lastConfig?.diff(newConfig) ?: geometry
+        lastConfig = android.content.res.Configuration(newConfig)
+        if (changes and geometry != 0) clearSession(ClickEngine.Reason.ROTATION)
     }
 
-    override fun onInterrupt() = clearSession(ClickEngine.Reason.INTERRUPTED)
+    // Otra app puede pedir esta interrupción. Pausar sin perder el panel ni el contador.
+    override fun onInterrupt() {
+        dismissGesture()
+        ClickEngine.pause(ClickEngine.Reason.INTERRUPTED)
+    }
 
     override fun onUnbind(intent: Intent?): Boolean {
         shutdown()
@@ -242,21 +292,30 @@ class ClickAccessibilityService : AccessibilityService(), ClickEngine.TapDispatc
         return dispatchPoints(points,durationMs,onResult)
     }
 
-    private fun dispatchPoints(points: List<Point>, durationMs: Long, onResult: (Boolean) -> Unit): Boolean {
+    override fun series(points: List<Point>, durationMs: Long, spacingMs: Long, onResult: (Boolean) -> Unit): Boolean {
+        if (!allowed()) return false
+        return dispatchPoints(points,durationMs,onResult,spacingMs)
+    }
+
+    private fun dispatchPoints(points: List<Point>, durationMs: Long, onResult: (Boolean) -> Unit, spacingMs: Long = 0L): Boolean {
         if (points.size > GestureDescription.getMaxStrokeCount()) return false
         val builder = GestureDescription.Builder()
-        points.forEach { p ->
+        points.forEachIndexed { i, p ->
             val path = Path().apply { moveTo(p.x.toFloat(), p.y.toFloat()) }
-            builder.addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
+            builder.addStroke(GestureDescription.StrokeDescription(path, i*spacingMs, durationMs))
         }
         val callback = object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) = onResult(true)
-            override fun onCancelled(gestureDescription: GestureDescription?) = onResult(false)
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                lastCancel = android.os.SystemClock.uptimeMillis()
+                onResult(false)
+            }
         }
         return dispatchGesture(builder.build(), callback, main)
     }
 
     companion object {
+        private const val SYSTEM_UI = "com.android.systemui"
         const val TIKTOK = "com.zhiliaoapp.musically"
         fun autoOff(context: Context) = context.getSharedPreferences("safety",0).getBoolean("autoOff",false)
         fun setAutoOff(context: Context, value: Boolean) =

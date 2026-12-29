@@ -8,11 +8,13 @@ import kotlin.math.sqrt
 object QuickLayout {
     const val ID = "quick-center"
     const val DEFAULT_COUNT = 10
-    val speeds = listOf(40L,100L,150L)
-    fun create(w: Int, h: Int, count: Int, speed: Long, varied: Boolean, diameter: Int = 1): Profile {
+    // Velocidades de versiones anteriores. Solo sirven para reconocer y migrar perfiles.
+    private val previous = listOf(40L,100L,150L)
+    private val speeds = (previous+Profile.SPEEDS).distinct()
+    fun create(w: Int, h: Int, count: Int, speed: Long, diameter: Int = 1): Profile {
         require(w >= 100 && h >= 100 && count in 1..Profile.MAX_POINTS && speed in speeds)
         val box = Shape("R", listOf(XY(w*2/100,h*33/100),XY(w*67/100,h-h*33/100)))
-        return build(w,h,count,speed,varied,diameter,box)
+        return build(w,h,count,speed,false,diameter,box)
     }
 
     internal fun centered(w:Int,h:Int,count:Int,speed:Long,varied:Boolean,diameter:Int): Profile {
@@ -31,7 +33,7 @@ object QuickLayout {
             val n = minOf(cols, count-row*cols)
             val x = box.a.x + (box.b.x-box.a.x)*(2*(i%cols)+1)/(2*n)
             val y = box.a.y + (box.b.y-box.a.y)*(2*row+1)/(2*rows)
-            TapPoint(layout?.get(i)?.x ?: x,layout?.get(i)?.y ?: y, if (varied) speeds[(speeds.indexOf(speed)+i)%speeds.size] else speed)
+            TapPoint(layout?.get(i)?.x ?: x,layout?.get(i)?.y ?: y, if (varied && speed in previous) previous[(previous.indexOf(speed)+i)%previous.size] else speed)
         }
         return Profile(id=ID,name="LIVE izquierda",points=points,zone=box.encode(),intervalMs=speed,
             sameInterval=!varied,tapDurationMs=50L,startDelaySec=1,
@@ -68,19 +70,9 @@ object QuickLayout {
             }
         }
         if (!original) return p
-        val left = create(w,h,p.points.size,p.intervalMs,!p.sameInterval,diameter)
+        val left = create(w,h,p.points.size,p.intervalMs,diameter)
         return p.copy(name=left.name,zone=left.zone,points=left.points.mapIndexed { i,point ->
             point.copy(intervalMs=p.points[i].intervalMs)
         })
-    }
-
-    fun setInterval(profile: Profile, index: Int, speed: Long): Profile {
-        require(index in profile.points.indices && speed in speeds)
-        val points = profile.points.mapIndexed { i,p ->
-            p.copy(intervalMs=if (i==index) speed else profile.intervalFor(i))
-        }
-        val common = points.all { it.intervalMs == points.first().intervalMs }
-        return profile.copy(points=points,sameInterval=common,
-            intervalMs=if (common) points.first().intervalMs else profile.intervalMs)
     }
 }

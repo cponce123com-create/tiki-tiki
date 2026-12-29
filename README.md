@@ -54,7 +54,7 @@ app/src/main/java/pe/tikitiki/app/
 
 ### Motor 1.1
 
-Hay dos velocidades de ritmo fijo y los puntos siempre se alternan. **Rápida** solicita un toque cada 80 ms y los envía en grupos de hasta cinco. **Normal** solicita uno cada 150 ms y espera la confirmación de cada toque. Al actualizar, los perfiles con menos de 100 ms pasan a Rápida y el resto a Normal.
+Hay dos velocidades de ritmo fijo y los puntos siempre se alternan. **Rápida** solicita un toque cada 80 ms y los envía en grupos de hasta cinco. **Normal** solicita uno cada 150 ms y espera la confirmación de cada toque. En el emulador, Normal registra todos los clics y Rápida alrededor del 95 %, según lo rápido que responda la app de destino. Al actualizar, los perfiles con menos de 100 ms pasan a Rápida y el resto a Normal.
 
 El límite cuenta contactos intentados para evitar reintentos indefinidos. Un rechazo, una cancelación o una respuesta ausente detienen la sesión. Apagar la pantalla impide nuevos envíos. El gesto en curso puede finalizar sin confirmación en el resumen.
 

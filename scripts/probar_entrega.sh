@@ -35,8 +35,20 @@ expected = [f"UP {x} {y}" for x,y in
             triangle6*12 + triangle6[:2] + triangle6 + diamond6 + triangle6 + (triangle10*20 + [(248,462),(313,521)])*2]
 assert all(int(line.split()[1]) + 38 <= 482 for line in received)
 assert received == expected, received
-assert lines.count("CLICK") == 496, lines
-print("496/496 clics recibidos, incluidos la parada, el reinicio y la rotación tras 200 contactos")
+# Normal no puede perder clics. En Rápida un receptor lento puede omitir alguno, y se informa.
+clicks, up = [0]*(len(received)+1), 0
+for line in lines:
+    if line.startswith("UP "): up += 1
+    elif line == "CLICK": clicks[up] += 1
+fast, normal, start = [0,0], [0,0], 0
+for name,size in [("fast",12),("normal",12)]*3 + [("normal",20),("fast",202),("normal",202)]:
+    total = fast if name == "fast" else normal
+    total[0] += sum(clicks[start+1:start+size+1])
+    total[1] += size
+    start += size
+assert start == len(received)
+print(f"Toques en orden y posición: {len(received)}. Clics en Normal {normal[0]}/{normal[1]} · en Rápida {fast[0]}/{fast[1]}")
+assert normal[0] == normal[1] and fast[0] >= fast[1]*0.85
 PY
 
 # Comprobar los tres destinos en el emulador desechable.

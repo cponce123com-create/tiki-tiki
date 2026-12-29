@@ -141,7 +141,7 @@ fun TestScreen(onBack: () -> Unit) {
                         target.getLocationOnScreen(loc)
                         if (!target.isShown || !target.hasWindowFocus() ||
                             point.x != loc[0]+target.width/2 || point.y != loc[1]+target.height/2) false
-                        else service.tap(pts,ms,done)
+                        else service.localTap(pts,ms,done)
                     })
                 }
             }, enabled = state.phase == ClickEngine.Phase.IDLE, modifier = Modifier.fillMaxWidth()) {

@@ -38,6 +38,7 @@ import kotlin.math.roundToInt
 class OverlayController(
     private val context: Context,
     private val dispatcher: ClickEngine.TapDispatcher,
+    private val finishSession: (() -> Unit)? = null,
     private val openGesture: (Zone) -> Unit,
 ) {
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -50,6 +51,8 @@ class OverlayController(
     private var playBtn: TextView? = null
     private var compactCounter: TextView? = null
     private var cycleBar: android.widget.ProgressBar? = null
+    private var closeButton: TextView? = null
+    private var expandedStop: TextView? = null
     private var compactStop: TextView? = null
     private var statusTxt: TextView? = null
     private var addBtn: TextView? = null
@@ -70,7 +73,11 @@ class OverlayController(
         }
     }
 
+    internal val visiblePlayButton get() = playBtn?.takeIf { it.isShown }
+    internal val visibleCompactCounter get() = compactCounter?.takeIf { it.isShown }
+    internal val visibleCloseButton get() = closeButton?.takeIf { it.isShown }
     internal val visibleStopButton get() = compactStop?.takeIf { it.isShown }
+        ?: expandedStop?.takeIf { it.isShown }
     internal val visibleCycle get() = cycleBar?.takeIf { it.isShown }?.progress
 
     internal val visibleFigureButton: TextView?
@@ -121,13 +128,32 @@ class OverlayController(
     private var frame: View? = null
     private var frameParams: WindowManager.LayoutParams? = null
     private var timingBar: LinearLayout? = null
-    private var selected = -1
     private var fold: ((Boolean) -> Unit)? = null
     private var previousPhase = ClickEngine.Phase.IDLE
     private val targetSize get() = dp(settings.markerSize)
     private val maxPoints get() = min(Profile.MAX_POINTS, GestureDescription.getMaxStrokeCount())
 
     val isShowing get() = panel != null
+    internal val isSuspended get() = suspended
+    private var suspended = false
+
+    /** Oculta el panel mientras otra app ocupa la pantalla. Conserva puntos, figura y contador. */
+    fun setSuspended(value: Boolean) {
+        if (panel == null || suspended == value) return
+        if (value) {
+            closeEditor()
+            when (ClickEngine.state.value.phase) {
+                ClickEngine.Phase.RUNNING -> ClickEngine.pause(ClickEngine.Reason.WINDOW)
+                ClickEngine.Phase.COUNTDOWN, ClickEngine.Phase.PREPARING -> ClickEngine.stop(ClickEngine.Reason.WINDOW)
+                else -> Unit
+            }
+        }
+        suspended = value
+        panel?.visibility = if (value) View.GONE else View.VISIBLE
+        lastTaps = -1L
+        lastRender = 0L
+        render(ClickEngine.state.value)
+    }
 
     // ───────────────────────── Mostrar / ocultar ─────────────────────────
 
@@ -187,25 +213,27 @@ class OverlayController(
 
     fun hide() {
         closeEditor()
+        suspended = false
         if (panel != null && figure == null && !ClickEngine.state.value.isActive) savePositions()
         ClickEngine.stop()
         scope?.cancel()
         scope = null
-        targets.forEach { (v, _) -> runCatching { wm.removeView(v) } }
+        targets.forEach { (v, _) -> runCatching { wm.removeViewImmediate(v) } }
         frame?.takeIf { it.isAttachedToWindow }?.let { wm.removeViewImmediate(it) }
         frame = null
         frameParams = null
         timingBar = null
-        selected = -1
         targets.clear()
         detached = false
-        panel?.let { runCatching { wm.removeView(it) } }
+        panel?.let { runCatching { wm.removeViewImmediate(it) } }
         figureButtons = emptyList()
         placed = emptyList()
         fold = null
         previousPhase = ClickEngine.Phase.IDLE
         panel = null
         compactCounter = null
+        closeButton = null
+        expandedStop = null
         compactStop = null
         cycleBar = null
         statusTxt = null
@@ -256,12 +284,14 @@ class OverlayController(
             setOnClickListener { removePoint() }
         }
         val close = iconButton("✕", Color.TRANSPARENT, Color.parseColor("#CCFFFFFF"), "Cerrar panel").apply {
-            setOnClickListener { hide() }
+            setOnClickListener { finishSession?.invoke() ?: hide() }
         }
 
-        val stop = iconButton("■", STOP_RED, Color.WHITE, "Finalizar").apply {
+        val stop = iconButton("■", STOP_RED, Color.WHITE, "Detener toques y conservar el panel").apply {
             setOnClickListener { ClickEngine.stop() }
         }
+        closeButton = close
+        expandedStop = stop
         val zone = iconButton("Zona", 0xFF1F3D50.toInt(), ACCENT, "Editar zona").apply {
             textSize = 13f
             setOnClickListener { editZone() }
@@ -355,7 +385,7 @@ class OverlayController(
         }
         cycleBar = cycle
         container.addView(cycle,dp(40),dp(8))
-        val finishButton = iconButton("■",0xFF482632.toInt(),0xFFFFA6AC.toInt(),"Detener sesión").apply {
+        val finishButton = iconButton("■",0xFF482632.toInt(),0xFFFFA6AC.toInt(),"Detener toques y conservar el panel").apply {
             visibility = View.GONE
             setOnClickListener { ClickEngine.stop() }
         }
@@ -374,8 +404,10 @@ class OverlayController(
                 if (small) {
                     oldX = params.x
                     oldY = params.y
-                    params.x = if (params.x + container.width/2 > screen.widthPixels/2)
-                        context.resources.displayMetrics.widthPixels - dp(48) else 0
+                    // Plegar en el lado contrario a los puntos para no taparlos.
+                    val center = if (placed.isEmpty()) params.x + container.width/2
+                        else screen.widthPixels - placed.sumOf { it.x }/placed.size
+                    params.x = if (center > screen.widthPixels/2) screen.widthPixels - dp(48) else 0
                 } else {
                     params.x = oldX
                     params.y = oldY
@@ -473,7 +505,7 @@ class OverlayController(
             visibility = if (compact && running && cycling) View.VISIBLE else View.GONE
             progress = state.cycleProgress
         }
-        frame?.visibility = if (running || editor != null) View.GONE else View.VISIBLE
+        frame?.visibility = if (running || editor != null || suspended) View.GONE else View.VISIBLE
         if (running) timingBar?.visibility = View.GONE
         if (!active) bubble?.text = when {
             state.phase == ClickEngine.Phase.PREPARING -> "…"
@@ -516,7 +548,7 @@ class OverlayController(
             detached = false
         }
         if (!running) targets.forEach { (v, _) ->
-            v.visibility = if (editor != null) View.INVISIBLE else View.VISIBLE
+            v.visibility = if (editor != null || suspended) View.INVISIBLE else View.VISIBLE
         }
     }
 
@@ -595,17 +627,22 @@ class OverlayController(
                 private fun viewReady() = panel?.isAttachedToWindow == true &&
                     targets.none { it.first.isAttachedToWindow } && frame?.isAttachedToWindow != true
 
-                override fun tap(batch: List<Point>, ms: Long, done: (Boolean) -> Unit): Boolean {
-                val view = panel
-                view?.getLocationOnScreen(location)
-                return if (view == null || batch.any {
-                    it.x in location[0] until location[0] + view.width &&
-                    it.y in location[1] until location[1] + view.height
-                }) {
-                    ClickEngine.stop(ClickEngine.Reason.BLOCKED)
-                    false
-                } else dispatcher.tap(batch, ms, done)
+                private fun free(batch: List<Point>): Boolean {
+                    val view = panel
+                    view?.getLocationOnScreen(location)
+                    val blocked = view == null || batch.any {
+                        it.x in location[0] until location[0] + view.width &&
+                        it.y in location[1] until location[1] + view.height
+                    }
+                    if (blocked) ClickEngine.stop(ClickEngine.Reason.BLOCKED)
+                    return !blocked
                 }
+
+                override fun tap(batch: List<Point>, ms: Long, done: (Boolean) -> Unit) =
+                    free(batch) && dispatcher.tap(batch, ms, done)
+
+                override fun series(batch: List<Point>, ms: Long, spacing: Long, done: (Boolean) -> Unit) =
+                    free(batch) && dispatcher.series(batch, ms, spacing, done)
             })
         }
     }
@@ -615,7 +652,7 @@ class OverlayController(
     }
 
     private fun closeEditor() {
-        editor?.let { wm.removeView(it) }
+        editor?.let { wm.removeViewImmediate(it) }
         editor = null
         panel?.visibility = View.VISIBLE
         render(ClickEngine.state.value)
@@ -654,38 +691,32 @@ class OverlayController(
 
     // ───────────────────────── Puntos ─────────────────────────
 
-    private fun chooseInterval(index: Int) {
+    private fun chooseSpeed() {
         if (ClickEngine.state.value.isActive) return
         val row = timingBar ?: return
         val id = profileId ?: return
         val profile = activeProfile(id) ?: return
-        if (index !in profile.points.indices) return
-        if (selected == index && row.visibility == View.VISIBLE) {
+        if (row.visibility == View.VISIBLE) {
             row.visibility = View.GONE
             return
         }
-        selected = index
         row.removeAllViews()
-        row.addView(iconButton("#${index+1}",Color.TRANSPARENT,Color.WHITE,"Cerrar").apply {
-            textSize = 13f
-            setOnClickListener { row.visibility = View.GONE }
-        },dp(42),dp(44))
-        QuickLayout.speeds.forEach { speed ->
-            val active = profile.intervalFor(index) == speed
+        Profile.SPEEDS.forEach { speed ->
+            val active = profile.intervalMs == speed
             row.addView(TextView(context).apply {
-                text = "$speed ms"
+                text = Profile.speedName(speed)
                 textSize = 13f
                 gravity = Gravity.CENTER
                 setTextColor(if (active) ACCENT else Color.WHITE)
                 setOnClickListener {
                     val latest = activeProfile(id) ?: return@setOnClickListener
-                    if (index !in latest.points.indices || ClickEngine.state.value.isActive) return@setOnClickListener
-                    settings = QuickLayout.setInterval(latest,index,speed)
+                    if (ClickEngine.state.value.isActive) return@setOnClickListener
+                    settings = latest.withSpeed(speed)
                     ProfileStore.save(settings)
                     row.visibility = View.GONE
-                    notifyUser("Punto ${index+1} · $speed ms")
+                    notifyUser("Velocidad ${settings.speedSummary()}")
                 }
-            },dp(68),dp(44))
+            },dp(96),dp(48))
         }
         row.visibility = View.VISIBLE
     }
@@ -699,7 +730,7 @@ class OverlayController(
         val m = context.resources.displayMetrics
         val p = if (profileId == QuickLayout.ID) {
             val occupied = currentCenters()
-            val candidates = QuickLayout.create(m.widthPixels,m.heightPixels,10,100L,false).points
+            val candidates = QuickLayout.create(m.widthPixels,m.heightPixels,10,Profile.NORMAL_MS).points
             candidates.maxBy { candidate ->
                 occupied.minOf { kotlin.math.hypot((it.x-candidate.x).toDouble(),(it.y-candidate.y).toDouble()) }
             }
@@ -718,7 +749,7 @@ class OverlayController(
         }
         showFigure(null)
         val (v, _) = targets.removeAt(targets.lastIndex)
-        runCatching { wm.removeView(v) }
+        runCatching { wm.removeViewImmediate(v) }
         savePositions()
         render(ClickEngine.state.value)
     }
@@ -744,7 +775,7 @@ class OverlayController(
             x = centerX - size / 2
             y = centerY - size / 2
         }
-        view.setOnClickListener { chooseInterval(number-1) }
+        view.setOnClickListener { chooseSpeed() }
         makeDraggable(view, view, params) {
             showFigure(null)
             view.postOnAnimation { view.post { if (view.isAttachedToWindow) savePositions() } }

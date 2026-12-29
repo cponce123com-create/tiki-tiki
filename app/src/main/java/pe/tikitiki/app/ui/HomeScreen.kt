@@ -28,7 +28,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.TouchApp
-import androidx.compose.material.icons.automirrored.filled.VolumeDown
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -111,12 +111,12 @@ fun HomeScreen(
             TopAppBar(
                 title = { Text(if (tab == 0) "Tiki-Tiki" else labels[tab], fontWeight = FontWeight.Bold) },
                 actions = {
-                    TextButton(onClick=onOpenPermission) {
+                    TextButton(onClick={ if (permissionOk) pe.tikitiki.app.accessibility.ClickAccessibilityService.instance?.turnOff() else onOpenPermission() }) {
                         Icon(if (permissionOk) Icons.Filled.CheckCircle else Icons.Filled.Warning, null,
                             Modifier.size(18.dp),tint=if (permissionOk) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.error)
                         Spacer(Modifier.width(6.dp))
-                        Text(if (permissionOk) "Conectado" else if (enabledInSettings) "Reconectar" else "Activar permiso")
+                        Text(if (permissionOk) "Desconectar" else if (enabledInSettings) "Reconectar" else "Activar permiso")
                     }
                 }
             )
@@ -160,6 +160,7 @@ fun HomeScreen(
                         }
                     }
                     2 -> {
+                        item { SafetyOptions() }
                         item { TestCard(onTest) }
                         item { LibraryCard(profiles,onTemplate,onTest) }
                         item {
@@ -198,7 +199,7 @@ private fun PermissionCard(ok: Boolean, onOpen: () -> Unit, enabledInSettings: B
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.CheckCircle, null, tint = Success)
                 Spacer(Modifier.width(12.dp))
-                Text("Todo listo. Elige un perfil y presiona Iniciar.", fontWeight = FontWeight.Medium)
+                Text("Todo listo. Elige un perfil y presiona Abrir TikTok.", fontWeight = FontWeight.Medium)
             }
         }
     } else {
@@ -224,6 +225,15 @@ private fun PermissionCard(ok: Boolean, onOpen: () -> Unit, enabledInSettings: B
                     Step(1, "Toca \"Activar permiso\"")
                     Step(2, "Busca Tiki-Tiki en la lista (a veces está en \"Apps instaladas\")")
                     Step(3, "Actívalo y vuelve aquí")
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    Text("Si Android indica «Configuración restringida», revisa la ficha de Tiki-Tiki. Autoriza el acceso solo si confías en esta instalación.")
+                    TextButton(onClick = {
+                        val details = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.fromParts("package",context.packageName,null))
+                        runCatching { context.startActivity(details) }.onFailure {
+                            android.widget.Toast.makeText(context,"Abre Ajustes → Aplicaciones → Tiki-Tiki",android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }) { Text("Abrir ficha de Tiki-Tiki") }
                 }
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = onOpen, modifier = Modifier.fillMaxWidth().height(52.dp)) {
@@ -338,7 +348,7 @@ private fun ProfileCard(
             ) {
                 Icon(Icons.Filled.PlayArrow, null)
                 Spacer(Modifier.width(8.dp))
-                Text("Iniciar", style = MaterialTheme.typography.titleSmall)
+                Text("Abrir TikTok", style = MaterialTheme.typography.titleSmall)
             }
         }
     }
@@ -364,7 +374,7 @@ private fun TestCard(onTest: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text("Zona de prueba", fontWeight = FontWeight.Bold)
                 Text(
-                    "Comprueba que los toques llegan antes de usarlo en otra app.",
+                    "Comprueba que los toques llegan antes de usarlo en TikTok.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -381,10 +391,10 @@ private fun TipCard() {
         modifier = Modifier.padding(top = 4.dp),
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.AutoMirrored.Filled.VolumeDown, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            Icon(Icons.Filled.Stop, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
             Spacer(Modifier.width(12.dp))
             Text(
-                "Para detener los toques al instante, pulsa Bajar volumen.",
+                "■ detiene los toques sin cerrar el panel. ▶ inicia otra ronda. ✕ cierra el panel.",
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 style = MaterialTheme.typography.bodyMedium,
             )

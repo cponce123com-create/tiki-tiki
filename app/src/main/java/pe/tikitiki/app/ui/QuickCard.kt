@@ -25,22 +25,17 @@ import pe.tikitiki.app.data.*
 fun QuickCard(saved: Profile?, enabled: Boolean, open: (Profile) -> Unit, permission: () -> Unit) {
     val metrics = LocalContext.current.resources.displayMetrics
     var count by rememberSaveable { mutableIntStateOf(saved?.points?.size?.coerceIn(1,10) ?: QuickLayout.DEFAULT_COUNT) }
-    var speed by rememberSaveable { mutableLongStateOf(saved?.intervalMs?.takeIf { it in QuickLayout.speeds } ?: 100L) }
-    var varied by rememberSaveable { mutableStateOf(saved?.sameInterval == false) }
-    val quick = remember(metrics.widthPixels,metrics.heightPixels,metrics.density,count,speed,varied) {
-        QuickLayout.create(metrics.widthPixels,metrics.heightPixels,count,speed,varied && count>1,
+    var speed by rememberSaveable { mutableLongStateOf(saved?.intervalMs?.takeIf { it in Profile.SPEEDS } ?: Profile.NORMAL_MS) }
+    val quick = remember(metrics.widthPixels,metrics.heightPixels,metrics.density,count,speed) {
+        QuickLayout.create(metrics.widthPixels,metrics.heightPixels,count,speed,
             (38*metrics.density+0.5f).toInt())
     }
     val chosen = remember(saved,quick,metrics.widthPixels,metrics.heightPixels,metrics.density) {
         val existing = saved?.onScreen(metrics.widthPixels,metrics.heightPixels)?.takeIf { it.points.size==count }
         when {
             existing == null -> quick
-            existing.manual && (existing.intervalMs != speed || existing.sameInterval != quick.sameInterval) ->
-                existing.copy(intervalMs=speed,sameInterval=quick.sameInterval,points=existing.points.mapIndexed { i,p ->
-                    p.copy(intervalMs=quick.points[i].intervalMs)
-                })
-            existing.manual -> existing
-            existing.intervalMs == speed && existing.sameInterval == quick.sameInterval -> {
+            existing.manual -> existing.withSpeed(speed)
+            existing.intervalMs == speed -> {
                 val layout = runCatching { pe.tikitiki.app.overlay.Zone.decode(existing.zone) }.getOrNull()
                 val centers = existing.points.map { pe.tikitiki.app.overlay.XY(it.x,it.y) }
                 val diameter = (existing.markerSize*metrics.density+0.5f).toInt()
@@ -48,7 +43,7 @@ fun QuickCard(saved: Profile?, enabled: Boolean, open: (Profile) -> Unit, permis
                     it.positions(layout,count,diameter) == centers
                 }
                 // Distinguir cuadrículas antiguas de ediciones manuales sin metadatos.
-                val old = QuickLayout.create(metrics.widthPixels,metrics.heightPixels,count,speed,varied,0)
+                val old = QuickLayout.create(metrics.widthPixels,metrics.heightPixels,count,speed,0)
                 when {
                     recognized -> existing
                     existing.zone == old.zone && existing.points.map { it.x to it.y } == old.points.map { it.x to it.y } ->
@@ -92,24 +87,20 @@ fun QuickCard(saved: Profile?, enabled: Boolean, open: (Profile) -> Unit, permis
             Text(count.toString(),color=Color.White,fontSize=24.sp,fontWeight=FontWeight.Bold)
             IconButton(modifier=Modifier.semantics { contentDescription="Añadir punto" },onClick={ count++ },enabled=count<Profile.MAX_POINTS) { Text("+",color=if(count<10) mint else muted,fontSize=24.sp) }
         }
-        Text("Intervalo solicitado",color=muted)
+        Text("Velocidad · puntos alternados",color=muted)
         Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-            QuickLayout.speeds.forEach { ms ->
+            Profile.SPEEDS.forEach { ms ->
                 Button(onClick={ speed=ms },modifier=Modifier.weight(1f).heightIn(min=48.dp),shape=RoundedCornerShape(14.dp),
                     contentPadding=PaddingValues(2.dp),colors=ButtonDefaults.buttonColors(
                         containerColor=if(speed==ms) mint else Color(0xFF24394A),
-                        contentColor=if(speed==ms) Color(0xFF08222B) else Color.White)) { Text("$ms ms") }
+                        contentColor=if(speed==ms) Color(0xFF08222B) else Color.White)) { Text("${Profile.speedName(ms)} · $ms ms") }
             }
         }
-        if (count>1) Row(verticalAlignment=Alignment.CenterVertically) {
-            Text("Intervalos por punto",Modifier.weight(1f),color=Color.White)
-            Switch(checked=varied,onCheckedChange={ varied=it },colors=SwitchDefaults.colors(checkedTrackColor=mint,checkedThumbColor=Color(0xFF112B39)))
-        }
-        if (varied && count>1) Text(chosen.points.map { it.intervalMs }.joinToString(" · ")+" ms",color=mint)
         Text(chosen.timingSummary(),color=muted,fontSize=13.sp)
         val mode = when {
             count < 3 -> "Las figuras necesitan tres puntos"
             chosen.manual -> "Manual · pulsa M en el panel para activar figuras"
+            chosen.name == "LIVE izquierda" && chosen.zone == quick.zone -> "LIVE izquierda · Figuras cada 200 toques"
             else -> "Figuras cada 200 toques"
         }
         Button(onClick={
@@ -119,8 +110,8 @@ fun QuickCard(saved: Profile?, enabled: Boolean, open: (Profile) -> Unit, permis
             }
         },modifier=Modifier.fillMaxWidth().height(50.dp),shape=RoundedCornerShape(16.dp),
             colors=ButtonDefaults.buttonColors(containerColor=mint,contentColor=Color(0xFF092431))) {
-            Text(if(enabled) "Abrir panel flotante" else "Activar accesibilidad",fontWeight=FontWeight.Bold)
+            Text(if(enabled) "Abrir TikTok" else "Activar accesibilidad",fontWeight=FontWeight.Bold)
         }
-        Text("$mode\nPausa desde el panel · Toca un número para ajustar su intervalo.",color=muted,fontSize=13.sp,lineHeight=19.sp)
+        Text("$mode\nPausa desde el panel · Toca un número para cambiar la velocidad.",color=muted,fontSize=13.sp,lineHeight=19.sp)
     }
 }

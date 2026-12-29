@@ -34,13 +34,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,12 +52,6 @@ import androidx.compose.ui.unit.dp
 import pe.tikitiki.app.data.Profile
 import pe.tikitiki.app.data.StopMode
 
-private val SPEED_PRESETS = listOf(
-    "Turbo" to 40L,
-    "Rápido" to 100L,
-    "Normal" to 500L,
-    "Lento" to 1000L,
-)
 private val DURATION_PRESETS = listOf("Corto" to 10L, "Normal" to 50L, "Largo" to 200L)
 private val DELAY_PRESETS = listOf(0, 3, 5, 10)
 
@@ -77,16 +69,7 @@ fun EditorScreen(
 
     var name by rememberSaveable { mutableStateOf(base.name) }
     var count by rememberSaveable { mutableIntStateOf(base.points.size.coerceIn(1, Profile.MAX_POINTS)) }
-    var sequential by rememberSaveable { mutableStateOf(base.sequential) }
-    var sameInterval by rememberSaveable { mutableStateOf(base.sameInterval) }
-    var intervalText by rememberSaveable { mutableStateOf(base.intervalMs.toString()) }
-    val perPoint = remember {
-        mutableStateListOf<String>().apply {
-            repeat(Profile.MAX_POINTS) { i ->
-                add((base.points.getOrNull(i)?.intervalMs ?: base.intervalMs).toString())
-            }
-        }
-    }
+    var intervalMs by rememberSaveable { mutableStateOf(base.simplified().intervalMs) }
     var duration by rememberSaveable { mutableStateOf(base.tapDurationMs) }
     var stopMode by rememberSaveable { mutableStateOf(base.stopMode) }
     var stopText by rememberSaveable { mutableStateOf(base.stopValue.toString()) }
@@ -100,21 +83,20 @@ fun EditorScreen(
     var zone by rememberSaveable { mutableStateOf(base.zone) }
     var centers by rememberSaveable { mutableStateOf(intArrayOf()) }
     var editingZone by remember { mutableStateOf(false) }
-    val intervalMs = parseInterval(intervalText)
 
     fun build(): Profile {
         val points = (0 until count).map { i ->
             val pos = base.points.getOrNull(i)
                 ?: Profile.defaultPoint(i, metrics.widthPixels, metrics.heightPixels, intervalMs)
             pos.copy(x = centers.getOrNull(2*i) ?: pos.x, y = centers.getOrNull(2*i+1) ?: pos.y,
-                intervalMs = if (sameInterval) intervalMs else parseInterval(perPoint[i]))
+                intervalMs = intervalMs)
         }
         return base.copy(
             name = name.trim().ifEmpty { "Perfil ${count} puntos" },
             manual = base.manual || centers.isNotEmpty(), points = points, zone = zone, markerSize = markerSize, opacity = opacity,
             numbered = numbered, ring = ring, compact = compact,
-            sequential = sequential,
-            sameInterval = sameInterval,
+            sequential = true,
+            sameInterval = true,
             intervalMs = intervalMs,
             tapDurationMs = duration,
             stopMode = stopMode,
@@ -192,11 +174,9 @@ fun EditorScreen(
                         androidx.compose.material3.OutlinedButton(onClick = {
                             name = label
                             count = listOf(1,5,3,1,1)[i]
-                            sequential = true
-                            sameInterval = true
                             duration = 50L
                             delaySec = 3
-                            intervalText = if (i == 3) "1000" else "500"
+                            intervalMs = Profile.NORMAL_MS
                             stopMode = Profile.templateStop(i == 4)
                             stopText = if (i == 4) "10" else "100"
                             markerSize = if (i == 3) 52 else 36
@@ -251,55 +231,20 @@ fun EditorScreen(
             }
 
             // ── Velocidad ──
-            Section("Modo de toque", "Secuencial alterna los puntos. Simultáneo agrupa los que coinciden.") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (sequential) "Secuencial" else "Simultáneo", Modifier.weight(1f))
-                    Switch(checked = sequential, onCheckedChange = { sequential = it })
-                }
-            }
-            Section("Velocidad", if (sequential) "Intervalo mínimo entre gestos. Con tiempos individuales se espera el intervalo de cada punto tras usarlo." else "Intervalo por punto") {
+            Section("Velocidad", "Los puntos se alternan siempre, uno tras otro.") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SPEED_PRESETS.forEach { (label, ms) ->
+                    Profile.SPEEDS.forEach { ms ->
                         FilterChip(
                             selected = intervalMs == ms,
-                            onClick = { intervalText = ms.toString() },
-                            label = { Text("$label · ${Profile.formatMs(ms)}") },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                MsField(
-                    value = intervalText,
-                    onChange = { intervalText = it },
-                    label = "Intervalo personalizado",
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Velocidad distinta por punto", fontWeight = FontWeight.Medium)
-                        Text(
-                            "Cada punto con su propio intervalo",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(checked = !sameInterval, onCheckedChange = { sameInterval = !it })
-                }
-                if (!sameInterval) {
-                    Spacer(Modifier.height(8.dp))
-                    (0 until count).forEach { i ->
-                        MsField(
-                            value = perPoint[i],
-                            onChange = { perPoint[i] = it },
-                            label = "Punto ${i + 1}",
-                            modifier = Modifier.padding(bottom = 8.dp),
+                            onClick = { intervalMs = ms },
+                            label = { Text("${Profile.speedName(ms)} · $ms ms") },
                         )
                     }
                 }
             }
 
             // ── Duración del toque ──
-            Section("Duración de cada toque", "Corto funciona para casi todo. Largo sirve para botones que piden mantener.") {
+            Section("Duración de cada toque", "Corto funciona para casi todo. En Rápida el contacto dura 10 ms.") {
                 Text(build().timingSummary(),style=MaterialTheme.typography.bodySmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DURATION_PRESETS.forEach { (label, ms) ->
@@ -313,7 +258,7 @@ fun EditorScreen(
             }
 
             // ── Parada ──
-            Section("¿Cuándo detener?", "Siempre puedes parar con ■ o con Bajar volumen.") {
+            Section("¿Cuándo detener?", "Siempre puedes parar con ■ o apagando la pantalla.") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(stopMode == StopMode.NEVER, { stopMode = StopMode.NEVER }, { Text("Yo lo detengo") })
                     FilterChip(stopMode == StopMode.AFTER_TAPS, { stopMode = StopMode.AFTER_TAPS }, { Text("Tras N intentos") })
@@ -364,34 +309,3 @@ private fun Section(title: String, subtitle: String, content: @Composable () -> 
         }
     }
 }
-
-@Composable
-private fun MsField(
-    value: String,
-    onChange: (String) -> Unit,
-    label: String,
-    modifier: Modifier = Modifier,
-) {
-    val ms = value.toLongOrNull()
-    val error = ms == null || ms < Profile.MIN_INTERVAL_MS || ms > Profile.MAX_INTERVAL_MS
-    OutlinedTextField(
-        value = value,
-        onValueChange = { v -> onChange(v.filter { it.isDigit() }.take(6)) },
-        label = { Text(label) },
-        suffix = { Text("ms") },
-        isError = error,
-        supportingText = {
-            Text(
-                if (error) "Entre ${Profile.MIN_INTERVAL_MS} y ${Profile.MAX_INTERVAL_MS} ms"
-                else "1000 ms = 1 segundo"
-            )
-        },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        singleLine = true,
-        modifier = modifier.fillMaxWidth(),
-    )
-}
-
-private fun parseInterval(text: String): Long =
-    (text.toLongOrNull() ?: Profile.DEFAULT_INTERVAL_MS)
-        .coerceIn(Profile.MIN_INTERVAL_MS, Profile.MAX_INTERVAL_MS)

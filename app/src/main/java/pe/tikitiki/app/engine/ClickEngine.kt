@@ -59,7 +59,16 @@ object ClickEngine {
         fun advanceFigure() {}
         suspend fun prepare(): Boolean = true
         fun tap(points: List<Point>, durationMs: Long, onResult: (Boolean) -> Unit): Boolean
+        /** Toca los puntos uno tras otro, separados por [spacingMs], en un solo gesto de Android. */
+        fun series(points: List<Point>, durationMs: Long, spacingMs: Long, onResult: (Boolean) -> Unit): Boolean =
+            tap(points,durationMs,onResult)
     }
+
+    // Grupos cortos: una pausa espera como mucho el grupo en curso.
+    internal const val SERIES_SIZE = 5
+    private const val SERIES_REST = 40L
+    internal const val MAX_CANCELLED = 5
+    private const val CANCEL_REST = 700L
 
     internal const val FIGURE_INTERVAL = 200L
     private var wakePause = CompletableDeferred<Unit>()
@@ -77,8 +86,9 @@ object ClickEngine {
     private var count = 0
     var onFinished: ((State) -> Unit)? = null
 
-    fun pause() {
-        if (current.value.phase == Phase.RUNNING) wakePause.complete(Unit)
+    private var pauseReason = Reason.USER_PAUSE
+    fun pause(reason: Reason = Reason.USER_PAUSE) {
+        if (current.value.phase == Phase.RUNNING && wakePause.complete(Unit)) pauseReason = reason
     }
 
     fun resume(points: List<Point>, timing: Profile? = null): Boolean =
@@ -143,13 +153,14 @@ object ClickEngine {
                 val max = if (profile.stopMode == StopMode.AFTER_TAPS) limit else Long.MAX_VALUE
                 var ready = start
                 var cursor = 0
+                var cancelledInRow = 0
                 while (isActive && stats.attempts < max) {
                     val now = clock()
                     if (now >= deadline) { reason = Reason.TIME; break }
                     if (wakePause.isCompleted) {
                         val gate = CompletableDeferred<Resume>()
                         resumeGate = gate
-                        current.value = stats.copy(phase = Phase.PAUSED, reason = Reason.USER_PAUSE, timing = samples.summary())
+                        current.value = stats.copy(phase = Phase.PAUSED, reason = pauseReason, timing = samples.summary())
                         val updated = gate.await()
                         pendingPoints = null
                         activePoints = updated.points
@@ -185,6 +196,15 @@ object ClickEngine {
                         dispatcher.advanceFigure()
                     pendingPoints?.let { activePoints = it; pendingPoints = null }
                     val batch = ArrayList<Point>(n)
+                    val series = profile.sequential && common && Profile.inSeries(intervals[0])
+                    if (series) {
+                        var size = minOf(SERIES_SIZE.toLong(), max - stats.attempts)
+                        if (rotate) size = minOf(size, remaining)
+                        repeat(size.toInt()) {
+                            batch.add(activePoints[cursor])
+                            cursor = (cursor + 1) % n
+                        }
+                    } else
                     for (offset in 0 until n) {
                         val i = (cursor + offset) % n
                         if (next[i] > now) continue
@@ -197,11 +217,13 @@ object ClickEngine {
                         if (rotate && batch.size.toLong() >= remaining) break
                         if (stats.attempts + batch.size >= max) break
                     }
-                    ready = now + if (profile.sequential && common)
-                        intervals[0] else Profile.MIN_INTERVAL_MS
+                    ready = now + if (series) intervals[0]*batch.size
+                        else if (profile.sequential && common) intervals[0] else Profile.MIN_INTERVAL_MS
+                    val length = if (series) intervals[0]*(batch.size-1)+duration else duration
                     val result = CompletableDeferred<Boolean>()
                     val accepted = try {
-                        dispatcher.tap(batch, duration) { result.complete(it) }
+                        if (series) dispatcher.series(batch, duration, intervals[0]) { result.complete(it) }
+                        else dispatcher.tap(batch, duration) { result.complete(it) }
                     } catch (_: IllegalArgumentException) {
                         false
                     } catch (_: SecurityException) {
@@ -219,7 +241,7 @@ object ClickEngine {
                     }
                     stats = stats.copy(attempts = stats.attempts + batch.size, sent = stats.sent + 1)
                     current.value = stats
-                    val ok = withTimeoutOrNull(duration + 2000) { result.await() }
+                    val ok = withTimeoutOrNull(length + 2000) { result.await() }
                     if (ok == null) { reason = Reason.TIMEOUT; break }
                     stats = if (ok) {
                         val confirmed = clock()
@@ -230,15 +252,23 @@ object ClickEngine {
                     }
                     else stats.copy(cancelled = stats.cancelled + 1)
                     current.value = stats
-                    if (!ok) { reason = Reason.CANCELLED; break }
+                    if (!ok) {
+                        // Un dedo en la pantalla cancela el gesto. Dejarle terminar y reintentar.
+                        reason = Reason.CANCELLED
+                        if (++cancelledInRow >= MAX_CANCELLED) break
+                        ready = clock() + CANCEL_REST
+                        continue
+                    }
+                    cancelledInRow = 0
+                    reason = Reason.INTERRUPTED
                     // El callback de Android puede preceder al onClick de la ventana receptora.
                     // Evitar que un nuevo DOWN se adelante al procesamiento del UP anterior.
                     if (profile.sequential) {
                         // El primer clic tras cambiar las ventanas puede quedar en cola
                         // mientras la aplicación receptora recupera el foco.
-                        val late = (clock()-now-duration).coerceIn(0L,100L)
+                        val late = (clock()-now-length).coerceIn(0L,100L)
                         val rest = if (stats.completed == 1L && intervals.min() <= 150L)
-                            300L else Profile.REST_MS + late
+                            300L else (if (series) SERIES_REST else Profile.REST_MS) + late
                         ready = maxOf(ready, clock() + rest)
                     }
                     if (stats.attempts >= max) reason = Reason.LIMIT

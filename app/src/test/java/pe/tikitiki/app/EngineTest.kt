@@ -2,7 +2,10 @@ package pe.tikitiki.app
 
 import android.graphics.Point
 import androidx.compose.ui.geometry.Offset
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.*
 import org.junit.*
@@ -99,8 +102,61 @@ class EngineTest {
     @Test fun cancelacion() {
         start { _, _, done -> done(false); true }
         scheduler.advanceUntilIdle()
-        assertEquals(1L, state.cancelled)
+        assertEquals(ClickEngine.MAX_CANCELLED.toLong(), state.cancelled)
         assertEquals(0L, state.taps)
+        assertEquals(ClickEngine.Reason.CANCELLED,state.reason)
+    }
+
+    @Test fun reintentaTrasUnaCancelacion() {
+        val times = mutableListOf<Long>()
+        start { _, _, done ->
+            times.add(scheduler.currentTime)
+            done(times.size != 2)
+            true
+        }
+        scheduler.advanceUntilIdle()
+        assertEquals(1L,state.cancelled)
+        assertEquals(6L,state.taps)
+        assertEquals(700L,times[2]-times[1])
+        assertEquals(ClickEngine.Reason.LIMIT,state.reason)
+    }
+
+    @Test fun rapidaAlternaEnGruposConRitmoFijo() {
+        val order = mutableListOf<Int>()
+        val sizes = mutableListOf<Int>()
+        val times = mutableListOf<Long>()
+        ClickEngine.start(profile.withSpeed(Profile.FAST_MS).copy(stopValue=22),points,object : ClickEngine.TapDispatcher {
+            override fun tap(points: List<Point>, durationMs: Long, onResult: (Boolean) -> Unit) = error("Se esperaba una serie")
+            override fun series(points: List<Point>, durationMs: Long, spacingMs: Long, onResult: (Boolean) -> Unit): Boolean {
+                assertEquals(30L,durationMs)
+                assertEquals(60L,spacingMs)
+                times.add(scheduler.currentTime)
+                sizes.add(points.size)
+                points.forEach { p -> order.add(this@EngineTest.points.indexOfFirst { it === p }) }
+                CoroutineScope(main).launch { delay((points.size-1)*spacingMs+durationMs); onResult(true) }
+                return true
+            }
+        }) { scheduler.currentTime }
+        scheduler.advanceUntilIdle()
+        assertEquals(List(22) { it%5 },order)
+        assertEquals(listOf(5,5,5,5,2),sizes)
+        assertEquals(22L,state.taps)
+        assertTrue(times.drop(1).zipWithNext().all { (a,b) -> b-a in 300L..320L })
+    }
+
+    @Test fun pausaPorOtraAppConservaElContador() {
+        start { _, _, done ->
+            if (state.taps == 2L) ClickEngine.pause(ClickEngine.Reason.WINDOW)
+            done(true)
+            true
+        }
+        scheduler.advanceUntilIdle()
+        assertEquals(ClickEngine.Phase.PAUSED,state.phase)
+        assertEquals(ClickEngine.Reason.WINDOW,state.reason)
+        assertEquals(3L,state.taps)
+        assertTrue(ClickEngine.resume(points))
+        scheduler.advanceUntilIdle()
+        assertEquals(7L,state.taps)
     }
 
     @Test fun reinicioInmediatoAislaLaRespuestaDeLaRondaDetenida() {
@@ -219,7 +275,7 @@ class EngineTest {
 
     @Test fun plantillaManualSupera50() {
         start(profile.copy(stopMode = Profile.templateStop(false), stopValue = 50)) { _, _, done -> done(true); true }
-        scheduler.advanceTimeBy(5500)
+        scheduler.advanceTimeBy(9000)
         assertTrue(state.attempts > 50)
         ClickEngine.pause()
         scheduler.runCurrent()
@@ -282,14 +338,14 @@ class EngineTest {
             true
         }
         scheduler.advanceUntilIdle()
-        assertTrue(ClickEngine.resume(points,profile.copy(intervalMs=150)))
+        assertTrue(ClickEngine.resume(points,profile.copy(intervalMs=500)))
         scheduler.advanceUntilIdle()
         assertEquals(5L,state.taps)
-        assertEquals(150L,times.last()-times[3])
+        assertEquals(500L,times.last()-times[3])
     }
 
     @Test fun quickContinuesPastOneThousand() {
-        val quick = pe.tikitiki.app.data.QuickLayout.create(720,1280,6,100L,false)
+        val quick = pe.tikitiki.app.data.QuickLayout.create(720,1280,6,Profile.NORMAL_MS)
         ClickEngine.start(quick.copy(stopMode=StopMode.AFTER_TAPS,stopValue=1002),
             List(6) { Point() }, ClickEngine.TapDispatcher { _, _, done -> done(true); true }) {
             scheduler.currentTime
@@ -301,7 +357,7 @@ class EngineTest {
 
     @Test fun dejaMargenDespuesDeLaConfirmacion() {
         val times = mutableListOf<Long>()
-        start(profile.copy(intervalMs=40L,stopValue=3)) { _,duration,done ->
+        start(profile.copy(intervalMs=100L,stopValue=3)) { _,duration,done ->
             assertEquals(50L,duration)
             times.add(scheduler.currentTime)
             done(true)
@@ -402,7 +458,7 @@ class EngineTest {
     @Test fun concedeMargenSiLaConfirmacionLlegaTarde() {
         val times = mutableListOf<Long>()
         lateinit var confirm: (Boolean) -> Unit
-        start(profile.copy(intervalMs=40L,stopValue=3)) { _,_,done ->
+        start(profile.copy(intervalMs=100L,stopValue=3)) { _,_,done ->
             times.add(scheduler.currentTime)
             confirm = done
             true

@@ -22,7 +22,8 @@ adb shell am start -W -n pe.tikitiki.app.preview.test/pe.tikitiki.receiver.Probe
 wait "$pid"
 cat probe.log
 adb logcat -d -v raw -s TikiProbe:I | tee received.log
-grep -q AUTO_OFF_OK probe.log
+adb logcat -d -v raw -s TikiGate:I
+grep -q NOTIFICATION_OK probe.log
 python3 - <<'PY'
 lines = open("received.log").read().splitlines()
 received = [line for line in lines if line.startswith("UP ")]
@@ -31,11 +32,11 @@ diamond6 = [(248,462),(345,551),(442,640),(345,729),(248,818),(54,640)]
 triangle10 = [(248,462),(297,551),(345,640),(394,729),(442,818),
               (313,818),(183,818),(54,818),(119,699),(183,581)]
 expected = [f"UP {x} {y}" for x,y in
-            triangle6*12 + triangle6[:2] + triangle6 + diamond6 + (triangle10*20 + [(248,462),(313,521)])*2]
+            triangle6*12 + triangle6[:2] + triangle6 + diamond6 + triangle6 + (triangle10*20 + [(248,462),(313,521)])*2]
 assert all(int(line.split()[1]) + 38 <= 482 for line in received)
 assert received == expected, received
-assert lines.count("CLICK") == 490, lines
-print("490/490 clics recibidos, incluidos la parada, el reinicio y la rotación tras 200 contactos")
+assert lines.count("CLICK") == 496, lines
+print("496/496 clics recibidos, incluidos la parada, el reinicio y la rotación tras 200 contactos")
 PY
 
 # Comprobar los tres destinos en el emulador desechable.

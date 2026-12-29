@@ -8,6 +8,10 @@ Licencia GPL-3.0-only. Consulta LICENSE. El APK de prueba se instala como pe.tik
 
 En Inicio puedes elegir una plantilla, editarla y guardarla. Copias exporta los perfiles en JSON sin cifrar a un destino elegido por el usuario. El historial no se exporta. Importar añade copias con nuevos identificadores tras confirmar (máximo 200 perfiles y 2 MiB). Revisa las coordenadas en cada pantalla. Recuperar devuelve la lista anterior al último cambio local y no sobrevive a la desinstalación. Actividad suma sesiones de perfiles desde 2.0 hasta borrar el historial.
 
+## Tiki-Tiki 2.8
+
+Los avisos de mensajes, el teclado y las burbujas ya no cierran el panel: solo una actividad a pantalla completa cuenta como salir de TikTok. Al salir se pausa y se oculta. Al volver reaparece con sus puntos y su contador, y continúa con ▶. Si Android cancela un gesto, el motor espera 700 ms y reintenta hasta cinco veces seguidas.
+
 ## Compilación y actualizaciones
 
 Ejecuta `./gradlew test assembleDebug assembleRelease`. Las pruebas de interfaz usan Robolectric. El APK debug de Actions es temporal y puede cambiar de firma. La compilación release queda sin firmar hasta el paso protegido de firma. No publiques claves en Git ni las envíes por chat.
@@ -50,7 +54,7 @@ app/src/main/java/pe/tikitiki/app/
 
 ### Motor 1.1
 
-Los perfiles nuevos alternan los puntos por defecto. Para actualizar un perfil existente activa **Secuencial** en su editor. Con intervalo común, la velocidad se reparte entre los puntos. En simultáneo un solo gesto puede contener varios contactos.
+Hay dos velocidades de ritmo fijo y los puntos siempre se alternan. **Rápida** solicita un toque cada 60 ms y los envía en grupos de hasta cinco. **Normal** solicita uno cada 150 ms y espera la confirmación de cada toque. Al actualizar, los perfiles con menos de 100 ms pasan a Rápida y el resto a Normal.
 
 El límite cuenta contactos intentados para evitar reintentos indefinidos. Un rechazo, una cancelación o una respuesta ausente detienen la sesión. Apagar la pantalla impide nuevos envíos. El gesto en curso puede finalizar sin confirmación en el resumen.
 
@@ -70,7 +74,7 @@ Inicio rápido usa diez puntos por defecto. Al iniciar desde la cuadrícula ráp
 
 ### Versión de prueba 2.5.0
 
-El panel muestra la preparación antes de enviar gestos. El diagnóstico mide la primera confirmación desde que termina la cuenta atrás y calcula los intervalos entre confirmaciones de Android. Se conservan hasta 128 muestras desde la última reanudación. La duración y el margen de seguridad pueden limitar la frecuencia efectiva. Por ejemplo, con 50 ms de contacto y 96 ms de margen, 40 y 100 ms solicitados pueden resultar en la misma frecuencia. Si se retrasa la confirmación, el motor añade hasta 100 ms de margen al siguiente envío secuencial.
+El panel muestra la preparación antes de enviar gestos. El diagnóstico mide la primera confirmación desde que termina la cuenta atrás y calcula los intervalos entre confirmaciones de Android. Se conservan hasta 128 muestras desde la última reanudación. La duración y el margen de seguridad pueden limitar la frecuencia efectiva. Si se retrasa la confirmación, el motor añade hasta 100 ms de margen al siguiente envío secuencial.
 
 La cuadrícula evalúa diferentes cantidades de filas. El motor comprueba el espacio del marcador y las exclusiones antes de iniciar. Las rotaciones automáticas no reescriben el perfil. Los puntos arrastrados conservan el modo manual. Los perfiles con dimensiones de referencia adaptan puntos y zonas a la pantalla. Revisa los perfiles antiguos sin dimensiones antes de usarlos en otra pantalla.
 

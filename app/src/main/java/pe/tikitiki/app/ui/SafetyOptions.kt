@@ -22,7 +22,7 @@ internal fun SafetyOptions() {
                     ClickAccessibilityService.setAutoOff(context,!it)
                 })
             }
-            Text("■ detiene los toques y mantiene el panel y el permiso. Pulsa ▶ para empezar de nuevo. Al pulsar ✕, salir de TikTok o apagar la pantalla, el panel se cierra. Con esta opción, Accesibilidad sigue activa sin enviar toques. Para apagarla, pulsa Desconectar en Inicio.")
+            Text("■ detiene los toques y mantiene el panel y el permiso. Pulsa ▶ para empezar de nuevo. Los avisos de mensajes no cierran el panel. Si abres otra app, los toques se pausan y el panel vuelve al regresar a TikTok; pulsa ▶ para continuar. Al pulsar ✕ o apagar la pantalla, el panel se cierra. Con esta opción, Accesibilidad sigue activa sin enviar toques. Para apagarla, pulsa Desconectar en Inicio.")
         }
     }
 }

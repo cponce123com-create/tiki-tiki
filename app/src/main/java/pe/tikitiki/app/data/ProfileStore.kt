@@ -25,7 +25,7 @@ object ProfileStore {
         prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         _profiles.value = load()
         val density = context.resources.displayMetrics.density
-        persist(_profiles.value.map { QuickLayout.alignDefault(it,density) })
+        persist(_profiles.value.map { QuickLayout.alignDefault(it,density).simplified() })
     }
 
     fun history(): List<String> {
@@ -57,7 +57,7 @@ object ProfileStore {
     fun recoverPrevious() {
         val raw = prefs.getString("previous", null) ?: return
         val restored = decodeProfiles(raw) ?: return
-        persist(restored)
+        persist(restored.map { it.simplified() })
     }
 
     fun hasPrevious() = prefs.contains("previous")

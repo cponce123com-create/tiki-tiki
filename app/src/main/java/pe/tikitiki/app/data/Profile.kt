@@ -62,19 +62,31 @@ data class Profile(
 
     fun effectiveDuration(shortestMs: Long = points.indices.minOfOrNull { intervalFor(it) } ?: intervalMs): Long {
         val half = shortestMs.coerceAtLeast(MIN_INTERVAL_MS)/2
-        return tapDurationMs.coerceIn(1,if (sequential) maxOf(50L,half) else half)
+        // En serie el contacto debe terminar antes del siguiente. Uno a uno se espera la confirmación.
+        val series = sequential && sameInterval && inSeries(shortestMs)
+        return tapDurationMs.coerceIn(1,if (sequential && !series) maxOf(50L,half) else half)
     }
 
     fun timingSummary(): String {
         val duration = effectiveDuration()
         val contact = "Contacto de $duration ms"
         if (!sequential || !sameInterval) return contact
+        if (inSeries(intervalMs)) return "$contact · un toque cada $intervalMs ms"
         val minimum = maxOf(intervalFor(0),duration+REST_MS)
         return "$contact · al menos $minimum ms entre gestos"
     }
 
-    fun speedSummary(): String =
-        if (sameInterval) "cada ${formatMs(intervalMs)}" else "velocidad por punto"
+    fun speedSummary(): String = "${speedName(intervalMs)} · ${formatMs(intervalMs)}"
+
+    /** Una sola velocidad para todos los puntos, siempre alternados. */
+    fun withSpeed(ms: Long) = copy(sequential=true,sameInterval=true,intervalMs=ms,
+        points=points.map { it.copy(intervalMs=ms) })
+
+    /** Lleva los perfiles antiguos a la más parecida de las dos velocidades. */
+    fun simplified(): Profile {
+        val shortest = if (sameInterval) intervalMs else points.minOfOrNull { it.intervalMs } ?: intervalMs
+        return withSpeed(if (inSeries(shortest)) FAST_MS else NORMAL_MS)
+    }
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -110,10 +122,17 @@ data class Profile(
     companion object {
         fun templateStop(isTest: Boolean) = if (isTest) StopMode.AFTER_TAPS else StopMode.NEVER
 
+        const val FAST_MS = 60L
+        const val NORMAL_MS = 150L
+        val SPEEDS = listOf(FAST_MS,NORMAL_MS)
+        fun speedName(ms: Long) = if (inSeries(ms)) "Rápida" else "Normal"
+        /** Por debajo de 100 ms no da tiempo a confirmar cada toque: se envían en grupos. */
+        fun inSeries(ms: Long) = ms < 100L
+
         const val REST_MS = 96L
         const val MIN_INTERVAL_MS = 40L
         const val MAX_INTERVAL_MS = 60_000L
-        const val DEFAULT_INTERVAL_MS = 100L
+        const val DEFAULT_INTERVAL_MS = NORMAL_MS
         const val MAX_POINTS = 10
 
         fun fromJson(o: JSONObject): Profile {
@@ -164,12 +183,6 @@ data class Profile(
             ms >= 1000 && ms % 1000 == 0L -> "${ms / 1000} s"
             ms >= 1000 -> String.format(java.util.Locale.US, "%.1f s", ms / 1000.0)
             else -> "$ms ms"
-        }
-
-        fun tapsPerSecond(ms: Long): String {
-            val tps = 1000.0 / ms.coerceAtLeast(1)
-            return if (tps >= 1) String.format(java.util.Locale.US, "≈ %.0f toques por segundo", tps)
-            else String.format(java.util.Locale.US, "1 toque cada %.1f s", ms / 1000.0)
         }
     }
 }
